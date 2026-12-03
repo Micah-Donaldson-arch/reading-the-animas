@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animas River Conditions</title>
+<style>
+:root{
+  --bg:#f3f6f5; --card:#ffffff; --ink:#12211f; --muted:#5b6b68; --line:#dbe3e1;
+  --accent:#0f6e6a; --accent-soft:#d9eeec;
+  --good:#1f8a4c; --ok:#b58900; --warn:#d2691e; --bad:#c0392b; --none:#7a8785;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0e1716; --card:#16221f; --ink:#e7efed; --muted:#9bb0ac; --line:#263633;
+    --accent:#5ec8c1; --accent-soft:#17332f;
+    --good:#4ccb7f; --ok:#e0b93a; --warn:#f0913f; --bad:#f06a5a; --none:#8a9a97;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:20px 16px 60px}
+header h1{margin:0;font-size:1.7rem;letter-spacing:-.01em}
+header p{margin:4px 0 0;color:var(--muted)}
+h2{font-size:1.15rem;margin:0 0 10px}
+h3{font-size:1rem;margin:14px 0 6px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.section{margin-top:14px}
+.label{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.big{font-size:2.3rem;font-weight:700;line-height:1.1;margin:4px 0}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:600;font-size:.9rem;color:#fff}
+.lv-good{background:var(--good)} .lv-ok{background:var(--ok)} .lv-warn{background:var(--warn)} .lv-bad{background:var(--bad)} .lv-none{background:var(--none)}
+.muted{color:var(--muted)} .small{font-size:.86rem}
+ul.notes{margin:8px 0 0;padding-left:18px} ul.notes li{margin:2px 0}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
+.stat b{display:block;font-size:1.25rem}
+.tag{font-size:.72rem;border:1px solid var(--line);border-radius:6px;padding:0 5px;color:var(--muted);margin-left:4px;white-space:nowrap}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+td.wrap{white-space:normal;min-width:180px}
+.craft{display:flex;gap:8px;align-items:flex-start;margin:5px 0}
+.dot{flex:none;width:10px;height:10px;border-radius:50%;margin-top:6px}
+.d-go{background:var(--good)} .d-care{background:var(--ok)} .d-no{background:var(--bad)}
+.fly{border-top:1px solid var(--line);padding:10px 0}
+.fly:first-of-type{border-top:0}
+.bar{height:6px;border-radius:3px;background:var(--accent-soft);overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--accent)}
+svg{width:100%;height:auto;display:block}
+svg text{fill:var(--muted);font-size:11px}
+.obs{stroke:var(--accent);stroke-width:2.2;fill:none}
+.fc{stroke:var(--accent);stroke-width:2.2;fill:none;stroke-dasharray:5 4}
+.band{fill:var(--accent);opacity:.16}
+.gridl{stroke:var(--line);stroke-width:1}
+.limit{stroke-width:1.2;stroke-dasharray:3 3}
+.lim-tube{stroke:var(--warn)} svg text.lim-tube-t{fill:var(--warn)}
+.lim-raft{stroke:var(--bad)} svg text.lim-raft-t{fill:var(--bad)}
+details{margin-top:8px} summary{cursor:pointer;font-weight:600}
+code{background:var(--accent-soft);padding:1px 5px;border-radius:5px;font-size:.88em}
+#status{margin-top:10px;font-size:.9rem;color:var(--muted)}
+.err{color:var(--bad)}
+footer{margin-top:22px;color:var(--muted);font-size:.84rem}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Animas River Conditions</h1>
+  <p>Durango, Colorado. Live river data plus a machine learning forecast for floating safety and fishing.</p>
+  <div id="status">Loading live data...</div>
+</header>
+
+<div class="grid">
+  <div class="card" id="c-safety"><div class="label">Float safety right now</div><div class="big">...</div></div>
+  <div class="card" id="c-fish"><div class="label">Fishing score right now</div><div class="big">...</div></div>
+  <div class="card" id="c-now"><div class="label">The river right now</div><div class="big">...</div></div>
+</div>
+
+<div class="card section">
+  <h2>Flow: last 14 days and 5 day forecast</h2>
+  <div id="chart" class="muted">Waiting for data...</div>
+  <div class="tablewrap"><table id="fc-table"></table></div>
+  <p class="small muted" id="fc-note"></p>
+</div>
+
+<div class="card section">
+  <h2>What to tie on today</h2>
+  <div id="flies" class="muted">Waiting for data...</div>
+</div>
+
+<div class="card section">
+  <h2>Model report card</h2>
+  <p class="small muted">Every time this page loads it downloads the river and weather history, trains its models in your browser, and tests them on the most recent 3 years, which the models never saw during training.</p>
+  <div id="report" class="muted">Training...</div>
+</div>
+
+<div class="card section">
+  <h2>Checked against local fly shop reports</h2>
+  <p class="small muted">Each row is a real dated report from a Durango area fly shop. The tool scores that same day from river data, then compares its answer to what the shop said.</p>
+  <div id="valid" class="muted">Waiting for data...</div>
+</div>
+
+<div class="card section">
+  <h2>Fair test: reports the equations never saw</h2>
+  <p class="small muted">These fly shop reports were set aside before any curve was adjusted, so they were never used to tune the score. This is the real accuracy check.</p>
+  <div id="test" class="muted">Waiting for data...</div>
+</div>
+
+<div class="card section">
+  <h2>How it works</h2>
+  <div id="how"></div>
+</div>
+
+<footer>
+  <p><b>Not official safety guidance.</b> Rivers change fast. Check with local outfitters and the City of Durango before you float, and always wear a life jacket.</p>
+  <p>Data: U.S. Geological Survey gauges 09361500 (Animas River at Durango), 09359020 (below Silverton) and 09359500 (Tall Timber) and Open-Meteo weather. Fishing reports: Duranglers (via sportfishingreport.com) and Heads Up Flyfishing (via Orvis fishing reports), summarized, not copied. Tubing and inflatable kayak flow limits: Mild to Wild Rafting. Rafting flow ranges: City of Durango, Rafting and Water Flows survey of Lower Animas operators (RPI Consulting, 2006).</p>
+  <p>Built by Micah Donaldson. AI tools used: Claude (Anthropic) helped write the code, collect the reports, and design the equations.</p>
+</footer>
+</main>
+
+<script>
+"use strict";
+/* ================= Settings ================= */
+const SITE = "09361500";
+const DURANGO = {lat:37.2753, lon:-107.8801};   // air temperature that drives water temperature
+const BASIN   = {lat:37.81,   lon:-107.66};     // Silverton area: snowmelt and rain that feed the river
+const START = "2011-01-01";                      // how far back the training history goes
+const TEST_YEARS = 3;                            // most recent years held out for testing
+const LEADS = [1,2,3,4,5];
+const UPSTREAM = {"09359020":"Animas below Silverton", "09359500":"Animas at Tall Timber"};   // gauges upstream of Durango
+// Versions of the flow model that compete. The page keeps whichever does best on a validation period.
+const FLOW_VARIANTS = [
+  {name:"Durango gauge + weather", ups:[]},
+  {name:"+ Silverton gauge", ups:["09359020"]},
+  {name:"+ Silverton and Tall Timber gauges", ups:["09359020","09359500"]}
+];
+
+/* ================= Fly shop reports (summarized) ================= */
+// rating: 1 poor, 2 tough, 3 fair, 4 good, 5 excellent. Ratings are my reading of each report's wording.
+// clarity: "off" or "dirty" when the report said so. flies: categories the shop recommended.
+const REPORTS = [
+ {date:"2023-02-27",shop:"Duranglers",flow:146,temp:39.7,trend:0,rating:3,said:"Fair, on and off winter fishing",flies:["bwo","midge","caddis","streamer"]},
+ {date:"2023-08-09",shop:"Duranglers",flow:314,temp:59.9,trend:-1,rating:4,said:"Good (implied), dry flies first",flies:["caddis","hopper","pmd","trico"]},
+ {date:"2024-02-06",shop:"Duranglers",flow:124,temp:41.2,trend:0,rating:3,said:"Fair, low winter flows",flies:["midge","bwo","caddis","streamer"]},
+ {date:"2024-05-14",shop:"Duranglers",flow:962,temp:47.7,trend:1,clarity:"dirty",rating:4,said:"Very good expected between melt surges",flies:["stone","bwo","streamer","caddis"]},
+ {date:"2025-05-29",shop:"Duranglers",flow:2350,temp:50,trend:0,clarity:"off",rating:2,said:"Tough, dirty runoff",flies:["streamer","stone","caddis"]},
+ {date:"2025-06-11",shop:"Duranglers",flow:1970,temp:54,trend:-1,clarity:"off",rating:3,said:"Tough but productive",flies:["stone","streamer","caddis"]},
+ {date:"2025-07-16",shop:"Duranglers",flow:309,temp:64,trend:0,rating:3,said:"Mornings and evenings only, warm water",flies:["pmd","caddis","trico","hopper"]},
+ {date:"2025-08-19",shop:"Duranglers",flow:138,temp:66,trend:0,rating:1,said:"Poor, low and hot",flies:["trico","caddis","hopper","pmd"]},
+ {date:"2026-01-09",shop:"Duranglers",flow:182,temp:44.1,trend:0,rating:3,said:"Slow but workable winter fishing",flies:["midge","bwo","streamer"]},
+ {date:"2026-02-18",shop:"Duranglers",flow:153,temp:38.5,trend:0,rating:3,said:"Improving after a poor stretch",flies:["midge","bwo","streamer"]},
+ {date:"2026-03-25",shop:"Duranglers",flow:1010,temp:44.6,trend:1,clarity:"dirty",rating:1,said:"Poor, runoff starting, cold and dirty",flies:["stone","bwo","streamer"]},
+ {date:"2026-05-15",shop:"Duranglers",flow:1010,temp:49.3,trend:1,rating:2,said:"Harder, river rising",flies:["stone","caddis","streamer"]},
+ {date:"2026-06-12",shop:"Duranglers",flow:756,temp:58.6,trend:-1,rating:4,said:"Good, runoff dropping, evening caddis",flies:["streamer","stone","caddis","pmd"]},
+ {date:"2026-11-09",shop:"Heads Up Flyfishing",flow:null,temp:null,trend:1,clarity:"dirty",rating:1,said:"Flooding, unfishable for a week",flies:["bwo","streamer","stone"]}
+];
+
+// Held-out test reports: never used to tune the equations. Water temps left blank here come from the sensor or the temperature model.
+const TEST_REPORTS = [
+ {date:"2023-01-10",shop:"Duranglers",flow:186,temp:37.2,trend:0,rating:3,said:"Winter fishing, results vary, keep at it",flies:["midge","bwo","caddis","streamer"]},
+ {date:"2023-06-26",shop:"Duranglers",flow:1490,temp:56.3,trend:-1,clarity:"off",rating:4,said:"Dropping and clearing, good conditions appearing",flies:["stone","caddis","streamer"]},
+ {date:"2023-07-13",shop:"Duranglers",flow:591,temp:64.4,trend:1,clarity:"off",rating:3,said:"Still high and pushy, floating decent",flies:["stone","caddis","streamer"]},
+ {date:"2023-08-24",shop:"Duranglers",flow:325,temp:63.9,trend:1,rating:3,said:"Fair, mostly small stocked rainbows",flies:["streamer","caddis","hopper","pmd","trico"]},
+ {date:"2023-10-10",shop:"Duranglers",flow:199,temp:51.1,trend:-1,rating:4,said:"Cooler water, fish feeding well",flies:["bwo","midge","caddis","streamer"]},
+ {date:"2025-09-22",shop:"Duranglers",flow:246,temp:56.8,trend:-1,rating:4,said:"Good all day after rain cooled the river",flies:["bwo","caddis","streamer","hopper"]},
+ {date:"2025-10-09",shop:"Duranglers",flow:843,temp:43.3,trend:-1,rating:4,said:"Good throughout the day, cooler temps",flies:["midge","bwo","caddis","streamer","hopper"]},
+ {date:"2026-11-10",shop:"Duranglers",flow:650,temp:null,trend:0,clarity:"off",rating:2,said:"High after the flood, fish the banks until it clears",flies:["stone","bwo","streamer"]},
+ {date:"2026-11-16",shop:"Heads Up Flyfishing",flow:null,temp:null,trend:0,clarity:"dirty",rating:2,said:"Clearing after the flood, improving through the week",flies:["bwo","stone","streamer","hopper"]},
+ {date:"2026-11-23",shop:"Heads Up Flyfishing",flow:null,temp:null,trend:0,clarity:"dirty",rating:2,said:"Clearing after the flood, should keep improving",flies:["bwo","stone","streamer","hopper"]}
+];
+
+/* ================= Small helpers ================= */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fin = Number.isFinite;
+function addDays(s,n){const d=new Date(s+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+function doy(s){const d=new Date(s+"T00:00:00Z");return Math.floor((d-Date.UTC(d.getUTCFullYear(),0,1))/864e5)+1;}
+function todayDenver(){return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Denver"}).format(new Date());}
+function niceDate(s){return new Date(s+"T12:00:00Z").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",timeZone:"UTC"});}
+const c2f = c => c*9/5+32;
+const mean = a => a.reduce((x,y)=>x+y,0)/a.length;
+function quantile(a,q){const s=[...a].sort((x,y)=>x-y);if(!s.length)return NaN;const i=(s.length-1)*q,lo=Math.floor(i),hi=Math.ceil(i);return s[lo]+(s[hi]-s[lo])*(i-lo);}
+function interp(pts,x){if(x<=pts[0][0])return pts[0][1];for(let i=1;i<pts.length;i++){if(x<=pts[i][0]){const [x0,y0]=pts[i-1],[x1,y1]=pts[i];return y0+(y1-y0)*(x-x0)/(x1-x0);}}return pts[pts.length-1][1];}
+function trap(x,a,b,c,d){if(x<=a||x>=d)return 0;if(x<b)return (x-a)/(b-a);if(x<=c)return 1;return (d-x)/(d-c);}
+async function getRetry(url,tries=2){ // try again after a pause if a request is refused
+  for(let i=0;;i++){ try{return await getJSON(url);}catch(e){ if(i>=tries) throw e; await new Promise(r=>setTimeout(r,2500*(i+1))); } }
+}
+async function cachedDay(key,url){ // keep big history downloads for the rest of the day so reloads do not re-download them
+  const day=todayDenver();
+  try{const c=JSON.parse(localStorage.getItem(key)||"null"); if(c&&c.day===day) return c.j;}catch(e){}
+  const j=await getRetry(url);
+  try{localStorage.setItem(key,JSON.stringify({day,j}));}catch(e){}
+  return j;
+}
+async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error("HTTP "+r.status+" from "+new URL(url).host);return r.json();}
+
+/* ================= Equations: fishing score ================= */
+// Each factor is a 0 to 1 "how good is this for trout fishing" curve, drawn as straight lines between these points.
+const T_PTS = [[32,.12],[38,.35],[44,.6],[50,.9],[54,1],[62,1],[64,.6],[66,.25],[68,.12],[71,.04]];   // daily water temp, F
+const F_PTS = [[40,.3],[100,.5],[150,.7],[250,.95],[300,1],[700,1],[1000,.75],[1500,.5],[2500,.25],[4000,.08]]; // flow, cfs
+const C_PTS = [[0,1],[5,1],[10,.85],[25,.55],[50,.3],[100,.12],[300,.03]];  // turbidity, FNU (higher is muddier)
+const HOT_PTS = [[63,1],[65,.75],[67,.5],[69,.3],[71,.15],[74,.04]];   // daily HIGH water temp, F
+const W = {T:.35, F:.25, C:.25, WX:.15};
+
+function fishingScore(x){ // x: {tw, q, trend (fraction change over 48h), turb, cloud (0..1), wind (mph)}
+  if (!fin(x.tw) || !fin(x.q)) return {score:null, label:"Not enough data", lv:"none", rating:null, limiter:"missing data", parts:{}};
+  let T = interp(T_PTS, x.tw);
+  if (fin(x.twMax)) T = Math.min(T, interp(HOT_PTS, x.twMax));   // a hot afternoon caps the temperature rating
+  let F = interp(F_PTS, x.q);
+  const r = fin(x.trend) ? x.trend : 0;
+  if (r > .10) F *= 1 - Math.min(.5, (r-.10)*1.5);      // rising water hurts
+  else if (r < -.05) F = Math.min(1, F*1.05);           // dropping water helps a little
+  const C = interp(C_PTS, fin(x.turb) ? x.turb : 5);
+  const cloud = fin(x.cloud) ? x.cloud : .5, wind = fin(x.wind) ? x.wind : 6;
+  const WX = (.85 + .15*cloud) * (wind <= 10 ? 1 : Math.max(.6, 1 - (wind-10)*.4/15));
+  const blend = Math.pow(T,W.T)*Math.pow(F,W.F)*Math.pow(C,W.C)*Math.pow(WX,W.WX);
+  const worst = Math.min(T,F,C);
+  const score = Math.round(100*Math.sqrt(worst)*Math.sqrt(blend));  // the worst factor counts double
+  const parts = {T,F,C,WX};
+  const limiter = T<=F && T<=C ? "water temperature" : (F<=C ? "flow" : "clarity");
+  return {score, parts, limiter, ...scoreLabel(score)};
+}
+function scoreLabel(s){
+  if (s>=80) return {rating:5,label:"Excellent",lv:"good"};
+  if (s>=60) return {rating:4,label:"Good",lv:"good"};
+  if (s>=40) return {rating:3,label:"Fair",lv:"ok"};
+  if (s>=22) return {rating:2,label:"Tough",lv:"warn"};
+  return {rating:1,label:"Poor",lv:"bad"};
+}
+function timeAdvice(tw, month, twMax){
+  const hi = fin(twMax) ? twMax : tw + 3;
+  if (tw >= 68 || hi >= 73) return "Water is too warm for trout. Give the fish a break today.";
+  if (tw >= 63 || hi >= 66) return "Fish early. Stop by late morning, because warm afternoon water (high near "+Math.round(hi)+"°F) can kill released trout.";
+  if (tw < 45) return "Fish midday to mid afternoon, when the water is warmest.";
+  if (month>=6 && month<=9) return "Best in the morning and again right before dark.";
+  return "Late morning through afternoon is usually best.";
+}
+
+/* ================= Equations: float safety ================= */
+// Sourced limits: tubes 800 cfs and inflatable kayaks 1,800 cfs (Durango outfitter); rafts 300 to 500 cfs minimum,
+// 1,000 to 2,000 ideal, about 6,000 upper limit (City of Durango survey of rafting operators, 2006).
+// The low-water cutoffs for tubes and kayaks and the cold-water cutoffs (50 and 60 F) are starting points to confirm locally.
+const LIMITS = {tubeMin:150, tubeMax:800, ikMin:250, ikMax:1800, raftMin:300, raftLow:500, raftIdealLo:1000, raftIdealHi:2000, raftMax:6000, cold:50, cool:60};
+function floatSafety(x){ // {q, tw, trend, turb}
+  const q=x.q, tw=x.tw, L=LIMITS, t=Math.round(tw);
+  const cold=fin(tw)&&tw<L.cold, cool=fin(tw)&&tw<L.cool, rising=fin(x.trend)&&x.trend>.25&&q>=L.tubeMin;
+  const st=(lv,text)=>({lv,text});
+  let tube, ik, raft;
+  if(q<L.tubeMin) tube=st("no","Too low. You would scrape and walk.");
+  else if(q>L.tubeMax) tube=st("no","No. Above the 800 cfs tubing limit.");
+  else if(cold) tube=st("no","No. Flow is in range, but "+t+"°F water is too cold to sit in.");
+  else if(cool) tube=st("care","Flow is in range, but the water is cold ("+t+"°F). Short trips, wetsuit advised.");
+  else tube=st("go","Yes. Inside the recommended range.");
+  if(q<L.ikMin) ik=st("no","Too low.");
+  else if(q>L.ikMax) ik=st("no","No. Above the 1,800 cfs limit outfitters use.");
+  else if(cold) ik=st("care","Flow is in range. Wetsuit or drysuit needed in "+t+"°F water.");
+  else ik=st("go","Yes. Inside the range outfitters use.");
+  if(q<L.raftMin) raft=st("no","Too low for rafts.");
+  else if(q<L.raftLow) raft=st("care","Very low. Slow and scrapy.");
+  else if(q<L.raftIdealLo) raft=st("go","Yes. Mild water.");
+  else if(q<=L.raftIdealHi) raft=st("go","Yes. This is the range outfitters call ideal.");
+  else if(q<=L.raftMax) raft=st("care","High water. Go with a guide or an expert crew only.");
+  else raft=st("no","No. Above the 6,000 cfs limit most outfitters use.");
+  if(cold&&raft.lv!=="no") raft.text+=" Dress for cold water.";
+  if(rising) for(const c of [tube,ik,raft]) if(c.lv==="go"){c.lv="care";c.text+=" Rising fast, so use extra caution.";}
+  let lv, title;
+  if(q>L.raftMax){lv=3;title="Dangerous high water";}
+  else if(q>L.raftIdealHi){lv=2;title="High water: guided rafts only";}
+  else if(q>L.ikMax){lv=1;title="Rafts only";}
+  else if(q>L.tubeMax){lv=1;title="Rafts and kayaks only";}
+  else if(q>=L.tubeMin){ if(cold){lv=2;title="Too cold for tubing";} else if(cool){lv=1;title="Tubing range, cold water";} else {lv=0;title="Good for tubing";} }
+  else {lv=1;title="Too low to float";}
+  const notes=[];
+  if(rising){ lv=Math.min(3,lv+1); notes.push("Rising fast (up "+Math.round(x.trend*100)+"% in 48 hours). Expect debris and changing hazards."); }
+  if(cool) notes.push("Cold water ("+t+"°F). Cold shock is a real risk. Wear a life jacket and a wetsuit.");
+  if(fin(x.turb)&&x.turb>50) notes.push("Muddy water hides rocks and logs.");
+  return {lv:["good","ok","warn","bad"][lv], title, notes, crafts:[["Tubes",tube],["Inflatable kayaks",ik],["Rafts",raft]]};
+}
+
+/* ================= Equations: fly picks ================= */
+const FLY_INFO = {
+  midge:{name:"Midges",ex:"Zebra Midge, Black Midge Pupa, Griffith's Gnat (sizes 18 to 24)",when:"Cold water. Fish them deep and slow, or on top when fish are sipping."},
+  bwo:{name:"Blue-winged olives",ex:"RS2, Juju Baetis, Parachute Adams (sizes 18 to 22)",when:"Spring and fall, best on cloudy afternoons."},
+  stone:{name:"Stoneflies and big nymphs",ex:"Pat's Rubberlegs, 20 Incher, Golden Stone (sizes 4 to 12)",when:"Higher flows. Fish the soft water along the banks."},
+  streamer:{name:"Streamers",ex:"Sculpinator, Sparkle Minnow, Dungeon",when:"Off-color or high water, and low light. Go big, dark and flashy in dirty water."},
+  caddis:{name:"Caddis",ex:"Elk Hair Caddis, Graphic Caddis, Peacock Caddis (sizes 14 to 18)",when:"Late spring through summer. Evenings are best."},
+  pmd:{name:"Pale morning duns",ex:"PMD Vis-A-Dun, Split Back PMD, Pheasant Tail (sizes 16 to 18)",when:"Summer mornings."},
+  trico:{name:"Tricos",ex:"Trico Spinner, Drowned Trico (size 22)",when:"Late summer mornings in low, clear water."},
+  hopper:{name:"Hoppers and terrestrials",ex:"Morrish Hopper, Parachute Hopper, ants (sizes 8 to 14)",when:"Warm summer afternoons. Try a hopper with a small nymph dropper."}
+};
+function flyScores(x){ // {month, tw, q, turb, cloud}
+  const m=x.month, tw=x.tw, q=x.q, tu=fin(x.turb)?x.turb:5, cl=fin(x.cloud)?x.cloud:.5;
+  const inM=(a,b)=> a<=b ? (m>=a&&m<=b) : (m>=a||m<=b);
+  const s={};
+  s.midge = Math.max(trap(tw,30,32,44,52), inM(11,3)?.7:.15) * (tu>40?.6:1);
+  s.bwo = ((inM(3,5)||inM(9,11))?1:(inM(12,2)?.6:.2)) * trap(tw,36,42,54,60) * (.8+.2*cl);
+  s.stone = Math.max(trap(q,400,700,3000,6000), inM(4,7)?.6:.1) * (tw>40?1:.5);
+  s.streamer = Math.max(trap(tu,8,20,150,400), trap(q,600,1000,4000,8000)*.9, .35);
+  s.caddis = (inM(5,9)?1:((m===4||m===10)?.5:.15)) * trap(tw,44,50,64,70);
+  s.pmd = (inM(6,8)?1:.05) * trap(tw,48,53,64,68) * (tu>30?.5:1);
+  s.trico = (inM(7,9)?1:0) * trap(q,0,50,350,600) * (tu>15?.4:1) * trap(tw,52,58,70,74);
+  s.hopper = (inM(7,9)?1:(m===10?.4:0)) * trap(tw,50,56,72,76) * trap(q,0,50,700,1200);
+  return Object.entries(s).map(([k,v])=>({key:k,score:v})).sort((a,b)=>b.score-a.score);
+}
+const topFlies = (x,n=4) => flyScores(x).filter(f=>f.score>.25).slice(0,n);
+
+/* ================= Machine learning: ridge regression ================= */
+// Learns a weight for every input so that the weighted sum best matches history. "Ridge" keeps weights from getting wild.
+function fitRidge(X, y, lam=1){
+  const n=X.length, p=X[0].length, mu=new Array(p).fill(0), sd=new Array(p).fill(0);
+  for(const r of X) for(let j=0;j<p;j++) mu[j]+=r[j]/n;
+  for(const r of X) for(let j=0;j<p;j++) sd[j]+=(r[j]-mu[j])**2/n;
+  for(let j=0;j<p;j++) sd[j]=Math.sqrt(sd[j])||1;
+  const yb=mean(y), A=Array.from({length:p},()=>new Array(p+1).fill(0));
+  for(let i=0;i<n;i++){
+    const z=X[i].map((v,j)=>(v-mu[j])/sd[j]), e=y[i]-yb;
+    for(let a=0;a<p;a++){ for(let b=a;b<p;b++) A[a][b]+=z[a]*z[b]; A[a][p]+=z[a]*e; }
+  }
+  for(let a=0;a<p;a++){ for(let b=0;b<a;b++) A[a][b]=A[b][a]; A[a][a]+=lam; }
+  for(let c=0;c<p;c++){ // Gaussian elimination
+    let piv=c; for(let r=c+1;r<p;r++) if(Math.abs(A[r][c])>Math.abs(A[piv][c])) piv=r;
+    [A[c],A[piv]]=[A[piv],A[c]];
+    for(let r=0;r<p;r++){ if(r===c) continue; const f=A[r][c]/A[c][c]; if(!f) continue; for(let k=c;k<=p;k++) A[r][k]-=f*A[c][k]; }
+  }
+  const beta=A.map((r,i)=>r[p]/r[i]);
+  return {n, predict:x=>{let s=yb;for(let j=0;j<p;j++)s+=beta[j]*(x[j]-mu[j])/sd[j];return s;}};
+}
+
+/* ================= Data loading ================= */
+function parseUSGS(j){
+  const out={};
+  for(const ts of (j&&j.value&&j.value.timeSeries)||[]){
+    const code=ts.variable.variableCode[0].value;
+    const opt=ts.variable.options&&ts.variable.options.option&&ts.variable.options.option[0];
+    const stat=(opt&&opt.optionCode)||"";
+    const vals=[];
+    for(const blk of ts.values||[]) for(const v of blk.value||[]){ const x=parseFloat(v.value); if(fin(x)&&x>-999) vals.push([v.dateTime,x]); }
+    const sc=ts.sourceInfo&&ts.sourceInfo.siteCode&&ts.sourceInfo.siteCode[0]&&ts.sourceInfo.siteCode[0].value;
+    const pre=(sc&&sc!==SITE)?sc+"|":"";
+    for(const key of [pre+code, pre+code+":"+stat]) if(!out[key]||vals.length>out[key].length) out[key]=vals;
+  }
+  return out;
+}
+function wxURL(base, loc, extra){
+  return base+"?latitude="+loc.lat+"&longitude="+loc.lon+"&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
+    +"&temperature_unit=fahrenheit&precipitation_unit=inch&wind_speed_unit=mph&timezone=America%2FDenver"+extra;
+}
+function fillWx(S, j, target){
+  const d=j&&j.daily; if(!d) return;
+  d.time.forEach((t,i)=>{ const k=S.idx[t]; if(k===undefined) return;
+    const hi=d.temperature_2m_max[i], lo=d.temperature_2m_min[i], pr=d.precipitation_sum[i];
+    if(fin(hi)&&fin(lo)){ target.t[k]=(hi+lo)/2; target.hi[k]=hi; }
+    if(fin(pr)) target.pr[k]=pr;
+    if(d.wind_speed_10m_max && fin(d.wind_speed_10m_max[i])) target.wind[k]=d.wind_speed_10m_max[i];
+  });
+}
+
+async function loadAll(log){
+  const today=todayDenver(), end=addDays(today,7);
+  const S={today, dates:[], idx:{}, errors:[]};
+  for(let d=START; d<=end; d=addDays(d,1)){ S.idx[d]=S.dates.length; S.dates.push(d); }
+  const n=S.dates.length, arr=()=>new Float64Array(n).fill(NaN);
+  S.n=n; S.t0=S.idx[today];
+  S.Q=arr(); S.Tw=arr(); S.Tu=arr(); S.TwMax=arr();
+  S.D={t:arr(),hi:arr(),pr:arr(),wind:arr()}; S.B={t:arr(),hi:arr(),pr:arr(),wind:arr()};
+  const usgs="https://waterservices.usgs.gov/nwis/";
+  const archEnd=addDays(today,-6);
+  // small forecast requests go first, then the big history downloads
+  const fcDp=getRetry(wxURL("https://api.open-meteo.com/v1/forecast",DURANGO,"&past_days=10&forecast_days=7&current=temperature_2m,precipitation,wind_speed_10m,cloud_cover").replace("precipitation_sum","precipitation_sum,wind_speed_10m_max"));
+  const fcBp=getRetry(wxURL("https://api.open-meteo.com/v1/forecast",BASIN,"&past_days=10&forecast_days=7"));
+  const after=Promise.allSettled([fcDp,fcBp]);
+  const jobs={
+    iv: getJSON(usgs+"iv/?format=json&sites="+SITE+"&parameterCd=00060,00010,63680&period=P7D"),
+    dv: getJSON(usgs+"dv/?format=json&sites="+SITE+"&parameterCd=00060,00010,63680&statCd=00001,00003,00008&startDT="+START+"&endDT="+today),
+    archD: after.then(()=>cachedDay("animas_archD",wxURL("https://archive-api.open-meteo.com/v1/archive",DURANGO,"&start_date="+START+"&end_date="+archEnd))),
+    archB: after.then(()=>cachedDay("animas_archB",wxURL("https://archive-api.open-meteo.com/v1/archive",BASIN,"&start_date="+START+"&end_date="+archEnd))),
+    fcD: fcDp, fcB: fcBp,
+    upDv: getRetry(usgs+"dv/?format=json&sites="+Object.keys(UPSTREAM).join(",")+"&parameterCd=00060&statCd=00003&startDT="+START+"&endDT="+today),
+    upIv: getRetry(usgs+"iv/?format=json&sites="+Object.keys(UPSTREAM).join(",")+"&parameterCd=00060&period=P7D"),
+    // backup for the most recent days in case the forecast feed fails
+    recD: after.then(()=>getRetry(wxURL("https://archive-api.open-meteo.com/v1/archive",DURANGO,"&start_date="+addDays(today,-9)+"&end_date="+addDays(today,-1)))),
+    recB: after.then(()=>getRetry(wxURL("https://archive-api.open-meteo.com/v1/archive",BASIN,"&start_date="+addDays(today,-9)+"&end_date="+addDays(today,-1))))
+  };
+  const R={};
+  await Promise.all(Object.entries(jobs).map(async ([k,p])=>{ try{R[k]=await p;}catch(e){S.errors.push(k+": "+e.message);} }));
+
+  // daily history from USGS
+  const dv=parseUSGS(R.dv);
+  for(const [t,v] of dv["00060:00003"]||[]){ const k=S.idx[t.slice(0,10)]; if(k!==undefined&&v>0) S.Q[k]=v; }
+  for(const [t,v] of dv["00010:00003"]||[]){ const k=S.idx[t.slice(0,10)]; if(k!==undefined) S.Tw[k]=c2f(v); }
+  for(const [t,v] of dv["00010:00001"]||[]){ const k=S.idx[t.slice(0,10)]; if(k!==undefined) S.TwMax[k]=c2f(v); }
+  for(const [t,v] of dv["63680:00008"]||dv["63680:00003"]||[]){ const k=S.idx[t.slice(0,10)]; if(k!==undefined&&v>=0) S.Tu[k]=v; }
+
+  // live readings (every 15 minutes) for right now, and to fill in the last few days
+  const iv=parseUSGS(R.iv); S.live={};
+  const dayMeans=(vals,f)=>{const m={};for(const [t,v] of vals||[]){const d=t.slice(0,10);(m[d]=m[d]||[]).push(f(v));}return m;};
+  const fillFromIv=(vals,A,f)=>{const m=dayMeans(vals,f);for(const d in m){const k=S.idx[d];if(k!==undefined&&(!fin(A[k])||d===today))A[k]=mean(m[d]);}};
+  fillFromIv(iv["00060"],S.Q,v=>v); fillFromIv(iv["00010"],S.Tw,c2f); fillFromIv(iv["63680"],S.Tu,v=>v);
+  { const m=dayMeans(iv["00010"],c2f); for(const d in m){ const k=S.idx[d]; if(k!==undefined&&(!fin(S.TwMax[k])||d===today)) S.TwMax[k]=Math.max(...m[d]); } }
+  const fl=iv["00060"]||[];
+  if(fl.length){
+    const last=fl[fl.length-1]; S.live.q=last[1]; S.live.qTime=last[0];
+    const tLast=Date.parse(last[0]); let ref=null;
+    for(const [t,v] of fl){ if(Date.parse(t)>=tLast-48*36e5){ref=v;break;} }
+    if(ref) S.live.trend=last[1]/ref-1;
+  }
+  const fresh=vals=>{ if(!vals||!vals.length) return null; const l=vals[vals.length-1]; return (Date.now()-Date.parse(l[0])<36*36e5)?l[1]:null; };
+  const tw=fresh(iv["00010"]); if(tw!==null) S.live.tw=c2f(tw);
+  const tu=fresh(iv["63680"]); if(tu!==null) S.live.turb=tu;
+
+  // upstream gauges: water passing Silverton today reaches Durango later
+  S.U={}; const upDv=parseUSGS(R.upDv), upIv=parseUSGS(R.upIv);
+  for(const site of Object.keys(UPSTREAM)){
+    const A=S.U[site]=arr();
+    for(const [t,v] of upDv[site+"|00060:00003"]||[]){ const k=S.idx[t.slice(0,10)]; if(k!==undefined&&v>0) A[k]=v; }
+    fillFromIv(upIv[site+"|00060"],A,v=>v);
+  }
+
+  // weather: long history first, then the forecast feed fills recent days and the week ahead
+  fillWx(S,R.archD,S.D); fillWx(S,R.archB,S.B); fillWx(S,R.recD,S.D); fillWx(S,R.recB,S.B); fillWx(S,R.fcD,S.D); fillWx(S,R.fcB,S.B);
+  S.noForecastWx = !R.fcD || !R.fcB;
+  const cur=R.fcD&&R.fcD.current;
+  if(cur) S.wxNow={air:cur.temperature_2m, wind:cur.wind_speed_10m, cloud:cur.cloud_cover/100, precip:cur.precipitation};
+  return S;
+}
+
+/* ================= Features (the inputs each model sees) ================= */
+function season(S,t){const a=2*Math.PI*doy(S.dates[t])/365.25;return [Math.sin(a),Math.cos(a),Math.sin(2*a),Math.cos(2*a)];}
+function meltWeight(S,t){return Math.max(0,Math.sin(2*Math.PI*(doy(S.dates[t])-60)/365.25));} // high in spring and early summer
+function avg(A,a,b){let s=0;for(let i=a;i<=b;i++){if(!fin(A[i]))return NaN;s+=A[i];}return s/(b-a+1);}
+function sum(A,a,b){let s=0;for(let i=a;i<=b;i++){if(!fin(A[i]))return NaN;s+=A[i];}return s;}
+
+function flowFeat(S,Q,t,h,ups){ // predict the change in log flow from day t to day t+h
+  if(t<4||t+h>=S.n) return null;
+  const q0=Q[t],q1=Q[t-1],q3=Q[t-3]; if(!(q0>0&&q1>0&&q3>0)) return null;
+  const Tf=avg(S.B.t,t+1,t+h), Pf=sum(S.B.pr,t+1,t+h), Tp=avg(S.B.t,t-2,t), Pp=sum(S.B.pr,t-2,t);
+  if(![Tf,Pf,Tp,Pp].every(fin)) return null;
+  const w=meltWeight(S,t), l0=Math.log(q0);
+  const x=[l0, l0-Math.log(q1), l0-Math.log(q3), ...season(S,t), Tf, Tp, Pf, Math.sqrt(Pf), Pp,
+          Math.max(0,Tf-32)*w, (Tf-Tp)*w, l0*w];
+  for(const u of ups||[]){ // upstream flow compared with Durango, and how fast upstream is changing
+    const U=S.U&&S.U[u]; if(!U||!(U[t]>0&&U[t-1]>0)) return null;
+    x.push(Math.log(U[t])-l0, Math.log(U[t])-Math.log(U[t-1]));
+  }
+  return x;
+}
+function tempFeat(S,Q,t){ // water temperature from air temperature, flow and season
+  if(t<3) return null;
+  const a0=S.D.t[t], a3=avg(S.D.t,t-3,t-1), hi=S.D.hi[t], q=Q[t];
+  if(![a0,a3,hi].every(fin)||!(q>0)) return null;
+  const l=Math.log(q);
+  return [a0,a3,hi,l,a0*l,...season(S,t)];
+}
+function turbFeat(S,Q,t){ // muddiness from flow, how fast flow is changing, and rain
+  if(t<3) return null;
+  const q0=Q[t],q1=Q[t-1],q3=Q[t-3]; if(!(q0>0&&q1>0&&q3>0)) return null;
+  const pb=S.B.pr[t], pb2=sum(S.B.pr,t-2,t-1), pd=S.D.pr[t];
+  if(![pb,pb2,pd].every(fin)) return null;
+  const l=Math.log(q0), d1=l-Math.log(q1), d3=l-Math.log(q3);
+  return [l,d1,d3,Math.max(0,d1),Math.max(0,d3),pb,pb2,pd,Math.sqrt(pd),...season(S,t)];
+}
+
+/* ================= Train, test, forecast ================= */
+function trainAll(S){
+  const t0=S.t0, split=S.idx[addDays(S.today,-365*TEST_YEARS)]||Math.floor(t0*.8);
+  const M={flow:{}, split:S.dates[split]};
+  const lastObs=t0-1; // last full day with a real measurement
+
+  // Flow, one model per forecast day. Each version (and ridge strength) is tried on a validation period,
+  // the winner is graded on the test years, then retrained on everything for live use.
+  const valStart=S.idx[addDays(S.today,-365*(TEST_YEARS+2))]||Math.floor(split*.8);
+  M.valStart=S.dates[valStart];
+  for(const h of LEADS){
+    const sets=FLOW_VARIANTS.map(v=>{ const rows=[];
+      for(let t=4;t+h<=lastObs;t++){ const y=S.Q[t+h]; if(!(y>0)) continue; const x=flowFeat(S,S.Q,t,h,v.ups); if(!x) continue;
+        rows.push({x,dy:Math.log(y)-Math.log(S.Q[t]),q0:S.Q[t],y,t}); }
+      return rows; });
+    const mae=(f,rows)=>mean(rows.map(r=>Math.abs(r.q0*Math.exp(f.predict(r.x))-r.y)));
+    const maeP=rows=>mean(rows.map(r=>Math.abs(r.q0-r.y)));
+    const fitOn=(rows,lam)=>fitRidge(rows.map(r=>r.x),rows.map(r=>r.dy),lam);
+    let best=null;
+    FLOW_VARIANTS.forEach((v,i)=>{ const a=sets[i].filter(r=>r.t+h<valStart), b=sets[i].filter(r=>r.t>=valStart&&r.t+h<split);
+      if(a.length<400||b.length<100) return; const base=maeP(b)||1;
+      for(const lam of [0.3,3,30]){ const e=mae(fitOn(a,lam),b)/base; if(!best||e<best.e-1e-9) best={e,i,lam}; } });
+    const m={n:0,variant:"not enough history",ups:[]};
+    if(!best&&sets[0].length>400) best={i:0,lam:1};
+    if(best){
+      const rows=sets[best.i], tr=rows.filter(r=>r.t+h<split), te=rows.filter(r=>r.t>=split);
+      m.n=rows.length; m.variant=FLOW_VARIANTS[best.i].name; m.ups=FLOW_VARIANTS[best.i].ups;
+      if(tr.length>400&&te.length>60){ const f=fitOn(tr,best.lam), le=te.map(r=>r.dy-f.predict(r.x));
+        m.maeModel=mae(f,te); m.maePersist=maeP(te); m.skill=1-m.maeModel/m.maePersist;
+        m.lo=quantile(le,.1); m.hi=quantile(le,.9); m.nTest=te.length; }
+      m.fit=fitOn(rows,best.lam);
+      if(best.i!==0&&sets[0].length>400) m.baseFit=fitOn(sets[0],best.lam);   // backup if an upstream gauge is down today
+    }
+    M.flow[h]=m;
+  }
+
+  // Water temperature and turbidity: one model each, tested the same way
+  const build=(feat,A,tf,baseline)=>{
+    const Xa=[],ya=[],Xtr=[],ytr=[],test=[];
+    for(let t=3;t<=lastObs;t++){
+      if(!fin(A[t])) continue; const x=feat(S,S.Q,t); if(!x) continue; const y=tf(A[t]);
+      Xa.push(x);ya.push(y); if(t<split){Xtr.push(x);ytr.push(y);} else test.push({x,y,t});
+    }
+    const m={n:Xa.length};
+    if(Xtr.length>300&&test.length>60){
+      const f=fitRidge(Xtr,ytr), b=baseline(S,Xtr,ytr);
+      m.maeModel=mean(test.map(r=>Math.abs(f.predict(r.x)-r.y)));
+      m.maeBase=mean(test.map(r=>Math.abs(b(r)-r.y))); m.nTest=test.length;
+    }
+    if(Xa.length>300) m.fit=fitRidge(Xa,ya);
+    return m;
+  };
+  M.temp=build(tempFeat,S.Tw,v=>v,(S,X,y)=>{ // baseline: the normal temperature for that time of year
+    const f=fitRidge(X.map(x=>x.slice(-4)),y); return r=>f.predict(r.x.slice(-4)); });
+  M.tmax=build(tempFeat,S.TwMax,v=>v,(S,X,y)=>{const f=fitRidge(X.map(x=>x.slice(-4)),y); return r=>f.predict(r.x.slice(-4)); });
+  M.turb=build(turbFeat,S.Tu,v=>Math.log(1+v),(S,X,y)=>{const med=quantile(y,.5);return ()=>med;});
+  return M;
+}
+
+function estTemp(S,M,Q,t){
+  const x=tempFeat(S,Q,t);
+  if(M.temp.fit&&x) return Math.max(32.5,Math.min(80,M.temp.fit.predict(x)));
+  const a=avg(S.D.t,Math.max(0,t-3),t); return fin(a)?Math.max(33,Math.min(72,.55*a+18)):NaN; // rough fallback
+}
+function estTempMax(S,M,Q,t,tw){ // daily high water temperature
+  const x=tempFeat(S,Q,t);
+  if(M.tmax&&M.tmax.fit&&x) return Math.max(fin(tw)?tw:32.5,Math.min(85,M.tmax.fit.predict(x)));
+  return fin(tw)?tw+3:NaN;
+}
+function estTurb(S,M,Q,t){
+  const x=turbFeat(S,Q,t);
+  if(M.turb.fit&&x) return Math.max(0,Math.exp(M.turb.fit.predict(x))-1);
+  if(t>=3&&Q[t]>0&&Q[t-3]>0){const d3=Math.log(Q[t]/Q[t-3]);return 3*Math.exp(4*Math.max(0,d3))+40*(fin(S.D.pr[t])?S.D.pr[t]:0);} // rough fallback
+  return NaN;
+}
+
+function forecast(S,M){
+  const t0=S.t0, Qf=Float64Array.from(S.Q);
+  if(fin(S.live.q)&&!fin(Qf[t0])) Qf[t0]=S.live.q;
+  for(let k=1;k<=3;k++) if(!fin(Qf[t0-k])&&fin(Qf[t0-k+1])) Qf[t0-k]=Qf[t0-k+1]; // patch tiny gaps in the last days
+  const days=[], q0=Qf[t0], band={};
+  for(const h of LEADS){
+    const m=M.flow[h]; let x=m&&m.fit?flowFeat(S,Qf,t0,h,m.ups):null, f=m&&m.fit;
+    if(!x&&m&&m.baseFit){ x=flowFeat(S,Qf,t0,h,[]); f=m.baseFit; }
+    let q=fin(S.live.q)?S.live.q:q0, lo=NaN, hi=NaN, how="same as today";
+    if(f&&x&&fin(q0)){ const p=f.predict(x); q=q0*Math.exp(p); how="model";
+      if(fin(m.lo)){lo=q0*Math.exp(p+m.lo);hi=q0*Math.exp(p+m.hi);} }
+    band[h]={q,lo,hi,how};
+  }
+  for(const h of LEADS) Qf[t0+h]=band[h].q;   // fill in after, so every lead starts from today's real flow
+  const month=s=>+s.slice(5,7);
+  for(let h=0;h<=5;h++){
+    const t=t0+h, d={date:S.dates[t], h, q:Qf[t]};
+    if(h===0){
+      d.q=fin(S.live.q)?S.live.q:Qf[t];
+      d.tw=fin(S.live.tw)?S.live.tw:estTemp(S,M,Qf,t); d.twEst=!fin(S.live.tw);
+      d.twMax=estTempMax(S,M,Qf,t,d.tw); if(fin(S.TwMax[t])) d.twMax=Math.max(d.twMax,S.TwMax[t]);
+      d.turb=fin(S.live.turb)?S.live.turb:estTurb(S,M,Qf,t); d.turbEst=!fin(S.live.turb);
+      d.trend=fin(S.live.trend)?S.live.trend:(Qf[t]/Qf[t-2]-1);
+      d.cloud=S.wxNow?S.wxNow.cloud:NaN; d.wind=S.wxNow?S.wxNow.wind:NaN;
+    } else {
+      Object.assign(d,{lo:band[h].lo,hi:band[h].hi,how:band[h].how});
+      d.tw=estTemp(S,M,Qf,t); d.twMax=estTempMax(S,M,Qf,t,d.tw); d.turb=estTurb(S,M,Qf,t); d.twEst=d.turbEst=true;
+      d.trend=Qf[t]/Qf[t-2]-1; d.wind=S.D.wind[t]; d.cloud=NaN;
+    }
+    d.air=S.D.t[t]; d.rain=S.D.pr[t];
+    d.fish=fishingScore(d); d.safe=floatSafety(d); d.month=month(d.date);
+    days.push(d);
+  }
+  return {days,Qf};
+}
+
+/* ================= Check against fly shop reports ================= */
+function spearman(a,b){
+  const rank=v=>{const o=v.map((x,i)=>[x,i]).sort((p,q)=>p[0]-q[0]),r=new Array(v.length);
+    for(let i=0;i<o.length;){let j=i;while(j+1<o.length&&o[j+1][0]===o[i][0])j++;for(let k=i;k<=j;k++)r[o[k][1]]=(i+j)/2+1;i=j+1;}return r;};
+  const ra=rank(a),rb=rank(b),ma=mean(ra),mb=mean(rb);let n=0,da=0,db=0;
+  for(let i=0;i<a.length;i++){n+=(ra[i]-ma)*(rb[i]-mb);da+=(ra[i]-ma)**2;db+=(rb[i]-mb)**2;}
+  return n/Math.sqrt(da*db);
+}
+function checkReports(S,M,list=REPORTS){ // S and M may be null: then only the numbers written in the report are used
+  const rows=[];
+  for(const r of list){
+    const t=S?S.idx[r.date]:undefined, has=t!==undefined;
+    const q=has&&fin(S.Q[t])?S.Q[t]:r.flow, tw=has&&fin(S.Tw[t])?S.Tw[t]:(r.temp!==null?r.temp:(has&&M?estTemp(S,M,S.Q,t):NaN));
+    if(!fin(q)||!fin(tw)) continue;
+    let turb=has&&fin(S.Tu[t])?S.Tu[t]:NaN, turbSrc="sensor";
+    if(!fin(turb)){ if(r.clarity){turb=r.clarity==="dirty"?60:40;turbSrc="report wording";} else if(has&&M){turb=estTurb(S,M,S.Q,t);turbSrc="model";} }
+    if(!fin(turb)){turb=5;turbSrc="assumed clear";}
+    let trend=(has&&S.Q[t]>0&&S.Q[t-2]>0)?S.Q[t]/S.Q[t-2]-1:(r.trend>0?.2:(r.trend<0?-.1:0));
+    const twMax=has&&fin(S.TwMax[t])?S.TwMax[t]:NaN;
+    const fs=fishingScore({tw,twMax,q,trend,turb});
+    const picks=topFlies({month:+r.date.slice(5,7),tw,q,turb}).map(f=>f.key);
+    const hits=r.flies.filter(f=>picks.includes(f)).length;
+    rows.push({r,q,tw,twMax,turb,turbSrc,fs,picks,hits});
+  }
+  const within=rows.filter(x=>Math.abs(x.fs.rating-x.r.rating)<=1).length;
+  const rho=rows.length>2?spearman(rows.map(x=>x.fs.score),rows.map(x=>x.r.rating)):NaN;
+  const flyHit=rows.length?mean(rows.map(x=>x.hits/x.r.flies.length)):NaN;
+  const exact=rows.filter(x=>x.fs.rating===x.r.rating).length;
+  const exact3=rows.filter(x=>x.r.rating===3).length;   // a lazy "always Fair" guess, for comparison
+  return {rows,within,rho,flyHit,exact,exact3};
+}
+
+/* ================= Drawing the page ================= */
+const fmt=(v,d=0)=>fin(v)?v.toLocaleString("en-US",{maximumFractionDigits:d,minimumFractionDigits:d}):"n/a";
+const est=b=>b?'<span class="tag">model estimate</span>':'<span class="tag">sensor</span>';
+function clarityWord(t){return !fin(t)?"unknown":t<5?"Clear":t<12?"Slightly off":t<30?"Off-color":t<80?"Muddy":"Very muddy";}
+function trendWord(r){return !fin(r)?"":r>.1?"rising":r<-.05?"dropping":"steady";}
+
+function render(S,M,F){
+  const now=F.days[0];
+  $("c-safety").innerHTML='<div class="label">Float safety right now</div><div class="big"><span class="pill lv-'+now.safe.lv+'">'+esc(now.safe.title)+'</span></div>'
+    +'<div class="small">'+now.safe.crafts.map(c=>'<div class="craft"><i class="dot d-'+c[1].lv+'"></i><span><b>'+c[0]+':</b> '+esc(c[1].text)+'</span></div>').join("")+'</div>'
+    +'<ul class="notes small muted">'+now.safe.notes.map(n=>"<li>"+esc(n)+"</li>").join("")+"</ul>";
+  $("c-fish").innerHTML='<div class="label">Fishing score right now</div><div class="big">'+(now.fish.score===null?'n/a':now.fish.score+'<span class="muted" style="font-size:1rem"> / 100</span>')+' <span class="pill lv-'+now.fish.lv+'">'+now.fish.label+'</span></div>'
+    +'<ul class="notes small"><li>Biggest limit today: '+now.fish.limiter+'.</li><li>'+esc(timeAdvice(now.tw,now.month,now.twMax))+'</li></ul>';
+  $("c-now").innerHTML='<div class="label">The river right now</div><div class="big">'+fmt(now.q)+' <span class="muted" style="font-size:1rem">cfs, '+trendWord(now.trend)+'</span></div>'
+    +'<div class="stats small"><div class="stat"><b>'+fmt(now.tw)+'°F</b>water temp '+est(now.twEst)+'</div>'
+    +'<div class="stat"><b>'+clarityWord(now.turb)+'</b>'+fmt(now.turb,1)+' FNU '+est(now.turbEst)+'</div>'
+    +'<div class="stat"><b>'+(fin(now.trend)?(now.trend>=0?"+":"")+Math.round(now.trend*100)+"%":"n/a")+'</b>flow change, 48 hours</div>'
+    +'<div class="stat"><b>'+(S.wxNow?fmt(S.wxNow.air)+"°F":"n/a")+'</b>air, wind '+(S.wxNow?fmt(S.wxNow.wind):"n/a")+' mph</div></div>';
+
+  // forecast table
+  $("fc-table").innerHTML="<tr><th>Day</th><th>Flow (cfs)</th><th>Likely range</th><th>Water temp</th><th>Clarity</th><th>Float safety</th><th>Fishing</th></tr>"
+    +F.days.map(d=>"<tr><td>"+(d.h===0?"Today":niceDate(d.date))+"</td><td>"+fmt(d.q)+"</td><td>"+(fin(d.lo)?fmt(d.lo)+" to "+fmt(d.hi):(d.h?"n/a":"measured"))+"</td><td>"+fmt(d.tw)+"°F</td><td>"+clarityWord(d.turb)+"</td>"
+      +'<td><span class="pill lv-'+d.safe.lv+'">'+esc(d.safe.title)+"</span></td><td><b>"+(d.fish.score===null?"n/a":d.fish.score)+"</b> "+d.fish.label+"</td></tr>").join("");
+  $("fc-note").textContent=(S.noForecastWx?"The weather forecast did not load, so future days are shown as the same as today and are not a real forecast. ":"")+"Likely range covers the middle 80% of the model's misses on the 3 test years. Forecast days use weather forecasts, which add their own error.";
+  $("chart").innerHTML=chartSVG(S,F);
+
+  // flies
+  const picks=topFlies(now);
+  $("flies").innerHTML=picks.length?picks.map(p=>{const i=FLY_INFO[p.key];return '<div class="fly"><b>'+i.name+'</b> <span class="muted small">match '+Math.round(p.score*100)+'%</span><div class="bar"><i style="width:'+Math.round(p.score*100)+'%"></i></div><div class="small">'+esc(i.ex)+'</div><div class="small muted">'+esc(i.when)+'</div></div>';}).join("")
+    :"No strong match. Try a general nymph rig.";
+  $("flies").classList.remove("muted");
+
+  // report card
+  let h='<div class="tablewrap"><table><tr><th>Flow forecast</th><th>Model miss (avg cfs)</th><th>"Same as today" miss</th><th>Improvement</th><th>Test days</th><th>Inputs that won</th></tr>';
+  for(const L of LEADS){const m=M.flow[L];h+="<tr><td>"+L+" day"+(L>1?"s":"")+" ahead</td>"+(fin(m.maeModel)?"<td>"+fmt(m.maeModel,1)+"</td><td>"+fmt(m.maePersist,1)+"</td><td><b>"+(m.skill>=0?"+":"")+Math.round(m.skill*100)+"%</b></td><td>"+m.nTest+"</td>":'<td colspan="4">Not enough history loaded to test</td>')+"<td>"+esc(m.variant)+"</td></tr>";}
+  h+="</table></div><div class=\"tablewrap\"><table><tr><th>Other models</th><th>Model miss</th><th>Simple guess miss</th><th>Trained on</th></tr>";
+  h+="<tr><td>Water temperature</td>"+(fin(M.temp.maeModel)?"<td>"+fmt(M.temp.maeModel,1)+"°F</td><td>"+fmt(M.temp.maeBase,1)+"°F (seasonal average)</td>":"<td colspan=\"2\">Not enough sensor history, using a rough rule</td>")+"<td>"+M.temp.n+" days</td></tr>";
+  h+="<tr><td>Daily high water temperature</td>"+(fin(M.tmax.maeModel)?"<td>"+fmt(M.tmax.maeModel,1)+"°F</td><td>"+fmt(M.tmax.maeBase,1)+"°F (seasonal average)</td>":"<td colspan=\"2\">Not enough sensor history, using a rough rule</td>")+"<td>"+M.tmax.n+" days</td></tr>";
+  const tb=v=>fmt((Math.exp(v)-1)*100)+"%";
+  h+="<tr><td>Clarity (turbidity)</td>"+(fin(M.turb.maeModel)?"<td>off by about "+tb(M.turb.maeModel)+"</td><td>off by about "+tb(M.turb.maeBase)+" (typical value)</td>":"<td colspan=\"2\">Not enough sensor history, using a rough rule</td>")+"<td>"+M.turb.n+" days</td></tr></table></div>";
+  h+='<p class="small muted">Trained on data before '+M.split+', tested on everything after. For flow, three versions of the model compete on '+M.valStart+' to '+M.split+' and only the winner is graded on the test years. The flow test used the weather that really happened, so real forecasts will be a little worse. A negative improvement means the simple guess won, and the page says so.</p>';
+  $("report").innerHTML=h; $("report").classList.remove("muted");
+
+  renderValidation(checkReports(S,M));
+  renderValidation(checkReports(S,M,TEST_REPORTS),"test",true);
+}
+
+function renderValidation(V,el="valid",isTest=false){
+  const words=["","Poor","Tough","Fair","Good","Excellent"];
+  if(!V.rows.length){ $(el).textContent=isTest?"Waiting for river data to score the test reports...":"No reports to check."; return; }
+  let h=isTest?'<p><b>'+V.exact+' of '+V.rows.length+'</b> scores matched the shop exactly (a lazy "always Fair" guess gets '+V.exact3+'), and <b>'+V.within+' of '+V.rows.length+'</b> landed within one step.</p>':'';
+  h+='<p>'+(isTest?'':'<b>'+V.within+' of '+V.rows.length+'</b> scores landed within one step of the shop\'s rating. ')+'Rank agreement (Spearman): <b>'+fmt(V.rho,2)+'</b> (1 is perfect, 0 is random). Fly picks: the tool\'s top 4 included <b>'+Math.round(V.flyHit*100)+'%</b> of the fly types the shops recommended.</p>';
+  h+='<div class="tablewrap"><table><tr><th>Date</th><th>Shop</th><th>Flow</th><th>Water</th><th>Clarity used</th><th>Shop said</th><th>Tool score</th><th>Gap</th><th>Fly types matched</th></tr>';
+  for(const x of V.rows){const g=x.fs.rating-x.r.rating;
+    h+="<tr><td>"+x.r.date+"</td><td>"+esc(x.r.shop)+"</td><td>"+fmt(x.q)+"</td><td>"+fmt(x.tw)+"°F"+(fin(x.twMax)?" (high "+fmt(x.twMax)+")":"")+"</td><td>"+clarityWord(x.turb)+' <span class="tag">'+x.turbSrc+"</span></td><td class=\"wrap\">"+esc(x.r.said)+' <span class="tag">rated '+x.r.rating+" of 5</span></td><td><b>"+x.fs.score+"</b> "+x.fs.label+"</td><td>"+(g===0?"match":(g>0?"+":"")+g)+"</td><td>"+x.hits+" of "+x.r.flies.length+"</td></tr>";}
+  h+="</table></div>";
+  if(isTest) h+='<p class="small muted">Limits: 10 reports is a small sample, 8 of them come from one shop, and every test report was rated 2 to 4, so landing within one step is easy. Exact matches and rank agreement are the numbers to watch. New reports collected every week are added to this test.</p>';
+  else h+='<p class="small muted">Limits: this is a small sample, the 1 to 5 shop ratings are a reading of each report\'s wording, and the score curves were adjusted after seeing these reports. Treat this as a consistency check, not proof. New reports collected from now on are the fair test.</p>';
+  $(el).innerHTML=h; $(el).classList.remove("muted");
+}
+
+function chartSVG(S,F){
+  const t0=S.t0, W=720,H=280,L=48,R=14,T=14,B=30, back=14;
+  const obs=[]; for(let t=t0-back;t<=t0;t++){const v=t===t0?F.days[0].q:F.Qf[t]; if(fin(v)) obs.push([t,v]);}
+  const fc=F.days.map(d=>[t0+d.h,d.q,d.lo,d.hi]);
+  const all=[...obs.map(p=>p[1]),...fc.flatMap(p=>[p[1],p[2],p[3]]).filter(v=>fin(v)&&v>0)];
+  if(!all.length) return "No flow data to chart.";
+  const ymin=Math.max(40,Math.min(250,...all)*.75), ymax=Math.max(7500,...all)*1.25, ly=Math.log(ymin), lr=Math.log(ymax)-ly;
+  const x=t=>L+(t-(t0-back))*(W-L-R)/(back+5), y=v=>T+(1-(Math.log(Math.min(ymax,Math.max(ymin,v)))-ly)/lr)*(H-T-B);
+  let s='<svg viewBox="0 0 '+W+" "+H+'" role="img" aria-label="Flow chart with tubing, kayak and rafting limits">';
+  for(const v of [50,100,200,500,1000,2000,5000,10000,20000,50000]) if(v>=ymin&&v<=ymax) s+='<line class="gridl" x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text x="'+(L-6)+'" y="'+(y(v)+4)+'" text-anchor="end">'+v.toLocaleString("en-US")+"</text>";
+  for(const t of [t0-back,t0-7,t0,t0+5]) s+='<text x="'+x(t)+'" y="'+(H-10)+'" text-anchor="'+(t===t0+5?"end":"middle")+'">'+(t===t0?"Today":S.dates[t].slice(5).replace("-","/"))+"</text>";
+  for(const [v,label,cls] of [[LIMITS.raftMin,"Rafts need 300+","lim-raft"],[LIMITS.tubeMax,"Tubing limit 800","lim-tube"],[LIMITS.ikMax,"Inflatable kayak limit 1,800","lim-tube"],[LIMITS.raftMax,"Rafting limit 6,000","lim-raft"]])
+    if(v>=ymin&&v<=ymax) s+='<line class="limit '+cls+'" x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text class="'+cls+'-t" x="'+(W-R-4)+'" y="'+(y(v)-4)+'" text-anchor="end">'+label+" cfs</text>";
+  const bandPts=fc.filter(p=>fin(p[2]));
+  if(bandPts.length){const up=[[t0,F.days[0].q],...bandPts.map(p=>[p[0],p[3]])],dn=[[t0,F.days[0].q],...bandPts.map(p=>[p[0],p[2]])].reverse();
+    s+='<polygon class="band" points="'+[...up,...dn].map(p=>x(p[0])+","+y(p[1])).join(" ")+'"/>';}
+  s+='<polyline class="obs" points="'+obs.map(p=>x(p[0])+","+y(p[1])).join(" ")+'"/>';
+  s+='<polyline class="fc" points="'+fc.filter(p=>fin(p[1])).map(p=>x(p[0])+","+y(p[1])).join(" ")+'"/>';
+  return s+'</svg><p class="small muted">Solid line is measured flow, dashed line is the forecast, and the shaded area is the likely range. The scale is stretched (logarithmic) so low water and floods both fit.</p>';
+}
+
+function renderHow(){
+  const pts=(p,u)=>p.map(a=>a[0]+u+" = "+a[1]).join(", ");
+  $("how").innerHTML=
+  '<p>The page has two layers. <b>Machine learning models</b> predict what the river will do. <b>Scoring equations</b> turn those predictions into a safety level, a fishing score and fly picks.</p>'
+  +'<details open><summary>1. The models (the AI part)</summary><p class="small">Four ridge regression models are trained in your browser on daily history since '+START.slice(0,4)+'.</p><ul class="small">'
+  +'<li><b>Flow, 1 to 5 days ahead.</b> Inputs: today\'s flow, how fast it changed over 1 and 3 days, time of year, recent and forecast air temperature and precipitation near Silverton (where the snow is), and a snowmelt term that only switches on in spring and early summer. Two versions also read the gauges upstream at Silverton and Tall Timber, since that water reaches Durango later. The page tests all versions and keeps the best one for each forecast day.</li>'
+  +'<li><b>Water temperature.</b> Inputs: Durango air temperature today and over the prior 3 days, flow, and time of year. It fills in when the river\'s sensor is off for the season and predicts future days. A fourth model predicts the day\'s high water temperature the same way.</li>'
+  +'<li><b>Clarity.</b> Inputs: flow, how fast flow is rising, and rain. It predicts turbidity, a sensor measure of how muddy the water is.</li></ul>'
+  +'<p class="small">Each model is tested against a simple guess on 3 years it never saw. Flow is compared with "tomorrow equals today".</p></details>'
+  +'<details><summary>2. Fishing score equation</summary><p class="small">Each factor gets a 0 to 1 rating from a curve, then:</p>'
+  +'<p><code>score = 100 x sqrt(worst factor) x sqrt(T^0.35 x F^0.25 x C^0.25 x W^0.15)</code></p>'
+  +'<ul class="small"><li><b>T, water temperature:</b> '+pts(T_PTS,"°F")+'</li><li><b>F, flow:</b> '+pts(F_PTS," cfs")+'. Rising more than 10% in 48 hours cuts F by up to half. Dropping water adds 5%.</li><li><b>C, clarity:</b> '+pts(C_PTS," FNU")+'</li><li><b>W, weather:</b> clouds help a little, wind over 10 mph hurts.</li></ul>'
+  +'<p class="small"><b>Hot afternoons:</b> the T rating is capped by the day\'s highest water temperature: '+pts(HOT_PTS,"°F")+'. A river that averages 61°F but hits 68°F at 4 pm is not a 100.</p>'
+  +'<p class="small">The worst factor counts twice because one bad condition, like 68°F water, ruins fishing no matter how good everything else is.</p></details>'
+  +'<details><summary>3. Float safety rules</summary><p class="small">Each kind of boat gets its own answer from flow and water temperature.</p><ul class="small"><li><b>Tubes:</b> 150 to 800 cfs. 800 cfs is the limit a Durango outfitter recommends. Water under 60°F is a caution and under 50°F is a no, even when the flow is in range.</li><li><b>Inflatable kayaks:</b> 250 to 1,800 cfs. 1,800 cfs is the cutoff the same outfitter uses for kayak trips and rentals.</li><li><b>Rafts:</b> 300 to 500 cfs is the minimum, 1,000 to 2,000 cfs is ideal, and about 6,000 cfs is the upper limit for most commercial trips. These come from a City of Durango survey of rafting operators (2006).</li><li>Rising more than 25% in 48 hours moves everything toward caution.</li></ul><p class="small muted">Still to confirm with local outfitters, the City of Durango, or swiftwater rescue: the low-water cutoffs for tubes (150) and kayaks (250), and the 50°F and 60°F cold-water cutoffs.</p></details>'
+  +'<details><summary>4. Fly picks</summary><p class="small">Each fly type has a rule built from month, water temperature, flow and clarity. Example: tricos need July to September, flow under about 350 cfs, and clear water. The top matches are shown, and the rules are checked against what fly shops recommended on the same dates.</p></details>';
+}
+
+/* ================= Run ================= */
+async function main(){
+  renderHow();
+  renderValidation(checkReports(null,null)); // first pass from the numbers written in the reports
+  try{
+    const S=await loadAll();
+    if(!fin(S.live.q)&&!fin(S.Q[S.t0-1])) throw new Error("Could not load river flow from USGS. "+S.errors.join("; "));
+    $("status").textContent="Training models on "+S.dates.length.toLocaleString()+" days of history...";
+    await new Promise(r=>setTimeout(r,30));
+    const M=trainAll(S), F=forecast(S,M);
+    render(S,M,F);
+    const when=S.live.qTime?new Date(S.live.qTime).toLocaleString("en-US",{timeZone:"America/Denver",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"n/a";
+    $("status").innerHTML="Latest gauge reading: "+when+" (Durango time)."+(S.errors.length?' <span class="err">Some data did not load, so parts of this page use fallbacks: '+esc(S.errors.join("; "))+"</span>":"");
+    window.__river={S,M,F};
+  }catch(e){
+    $("status").innerHTML='<span class="err">'+esc(e.message)+"</span> Check your internet connection and reload.";
+    console.error(e);
+  }
+}
+main();
+</script>
+</body>
+</html>
