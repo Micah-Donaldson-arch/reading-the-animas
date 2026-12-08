@@ -552,7 +552,7 @@ function estTurb(S,M,Q,t){
    factor C handles that). Once the river drops and clears, fish that went hungry often feed hard for a while.
    Rule: the river ran at least 2.5 times today's flow (and 800+ cfs) in the last 45 days, outside the April to July
    snowmelt season; it is now steady or dropping and clear. The boost is full the day it clears and fades over 21 days. */
-const REBOUND = {lookback:45, ratio:2.5, minPeak:800, clearFNU:12, fadeDays:21};
+const REBOUND = {lookback:45, ratio:2.5, minPeak:800, clearFNU:12, clearRatio:1.5, fadeDays:21};
 function floodRebound(S,M,Q,t,turbNow,trendNow){
   const none={strength:0};
   if(!(Q[t]>0)||!fin(turbNow)||turbNow>=REBOUND.clearFNU) return none;
@@ -562,8 +562,10 @@ function floodRebound(S,M,Q,t,turbNow,trendNow){
   for(let k=t-1;k>=Math.max(1,t-REBOUND.lookback);k--){ if(Q[k]>=thr){tp=k;break;} }   // last day of high water
   if(tp<0) return none;
   const m=+S.dates[tp].slice(5,7); if(m>=4&&m<=7) return none;   // snowmelt runoff is seasonal, not a flood
-  let tc=t;                                                  // first clear day after the high water
-  for(let k=tp+1;k<=t;k++){ const tu=fin(S.Tu[k])?S.Tu[k]:estTurb(S,M,Q,k); if(fin(tu)&&tu<REBOUND.clearFNU){tc=k;break;} }
+  // The clarity model misses how long flood mud lingers, so the river counts as cleared once flow has dropped
+  // back to within 1.5 times today's flow (and a turbidity sensor, if one is reporting, agrees).
+  let tc=t;
+  for(let k=tp+1;k<=t;k++){ if(Q[k]<=REBOUND.clearRatio*Q[t]&&!(fin(S.Tu[k])&&S.Tu[k]>=REBOUND.clearFNU)){tc=k;break;} }
   const clearDays=t-tc, strength=Math.max(0,1-clearDays/REBOUND.fadeDays);
   let peakQ=0,peakT=tp; for(let k=Math.max(1,t-REBOUND.lookback);k<=tp;k++) if(Q[k]>peakQ){peakQ=Q[k];peakT=k;}
   return {strength, highDate:S.dates[tp], clearDate:S.dates[tc], clearDays, peakQ, peakDate:S.dates[peakT]};
@@ -603,7 +605,19 @@ function forecast(S,M){
     d.fish=fishingScore(d); d.safe=floatSafety(d); d.month=month(d.date);
     days.push(d);
   }
-  return {days,Qf};
+  const past=[];   // the last 3 days, scored the same way, so you can compare with what you saw on the river
+  for(let h=-3;h<=-1;h++){
+    const t=t0+h; if(!fin(Qf[t])) continue;
+    const d={date:S.dates[t], h, q:Qf[t], past:true};
+    d.tw=fin(S.Tw[t])?S.Tw[t]:estTemp(S,M,Qf,t); d.twEst=!fin(S.Tw[t]);
+    d.twMax=fin(S.TwMax[t])?S.TwMax[t]:estTempMax(S,M,Qf,t,d.tw);
+    d.turb=fin(S.Tu[t])?S.Tu[t]:estTurb(S,M,Qf,t); d.turbEst=!fin(S.Tu[t]);
+    d.trend=Qf[t]/Qf[t-2]-1; d.wind=S.D.wind[t]; d.cloud=NaN; d.month=month(d.date);
+    d.rb=floodRebound(S,M,Qf,t,d.turb,d.trend); d.rebound=d.rb.strength;
+    d.fish=fishingScore(d); d.safe=floatSafety(d);
+    past.push(d);
+  }
+  return {days,Qf,past};
 }
 
 /* ================= Check against fly shop reports ================= */
@@ -662,9 +676,9 @@ function render(S,M,F){
 
   // forecast table
   $("fc-table").innerHTML="<tr><th>Day</th><th>Flow (cfs)</th><th>Likely range</th><th>Water temp</th><th>Clarity</th><th>Float safety</th><th>Fishing</th></tr>"
-    +F.days.map(d=>"<tr><td>"+(d.h===0?"Today":niceDate(d.date))+"</td><td>"+fmt(d.q)+"</td><td>"+(fin(d.lo)?fmt(d.lo)+" to "+fmt(d.hi):(d.h?"n/a":"measured"))+"</td><td>"+fmt(d.tw)+"°F</td><td>"+clarityWord(d.turb)+"</td>"
-      +'<td><span class="pill lv-'+d.safe.lv+'">'+esc(d.safe.title)+"</span></td><td><b>"+(d.fish.score===null?"n/a":d.fish.score)+"</b> "+d.fish.label+"</td></tr>").join("");
-  $("fc-note").textContent=(S.noForecastWx?"The weather forecast did not load, so future days are shown as the same as today and are not a real forecast. ":"")+"Likely range covers the middle 80% of the model's misses on the 3 test years. Forecast days use weather forecasts, which add their own error.";
+    +[...(F.past||[]),...F.days].map(d=>"<tr"+(d.past?' class="muted"':'')+"><td>"+(d.h===0?"<b>Today</b>":niceDate(d.date)+(d.past?" (past)":""))+"</td><td>"+fmt(d.q)+"</td><td>"+(fin(d.lo)?fmt(d.lo)+" to "+fmt(d.hi):(d.h>0?"n/a":"measured"))+"</td><td>"+fmt(d.tw)+"°F</td><td>"+clarityWord(d.turb)+"</td>"
+      +'<td><span class="pill lv-'+d.safe.lv+'">'+esc(d.safe.title)+"</span></td><td><b>"+(d.fish.score===null?"n/a":d.fish.score)+"</b> "+d.fish.label+(d.rebound>0?' <span class="tag">flood rebound</span>':'')+"</td></tr>").join("");
+  $("fc-note").textContent=(S.noForecastWx?"The weather forecast did not load, so future days are shown as the same as today and are not a real forecast. ":"")+"Past days use measured flow and the same equations, so you can compare them with what you saw. Likely range covers the middle 80% of the model's misses on the 3 test years. Forecast days use weather forecasts, which add their own error.";
   $("chart").innerHTML=chartSVG(S,F);
 
   // flies
@@ -736,7 +750,7 @@ function renderHow(){
   +'<p><code>score = 100 x sqrt(worst factor) x sqrt(T^0.35 x F^0.25 x C^0.25 x W^0.15)</code></p>'
   +'<ul class="small"><li><b>T, water temperature:</b> '+pts(T_PTS,"°F")+'</li><li><b>F, flow:</b> '+pts(F_PTS," cfs")+'. Rising more than 10% in 48 hours cuts F by up to half. Dropping water adds 5%.</li><li><b>C, clarity:</b> '+pts(C_PTS," FNU")+'</li><li><b>W, weather:</b> clouds help a little, wind over 10 mph hurts.</li></ul>'
   +'<p class="small"><b>Hot afternoons:</b> the T rating is capped by the day\'s highest water temperature: '+pts(HOT_PTS,"°F")+'. A river that averages 61°F but hits 68°F at 4 pm is not a 100.</p>'
-  +'<p class="small"><b>Flood rebound:</b> muddy water after rain or a flood lowers C, because trout cannot see food. When the river has run at least '+REBOUND.ratio+' times today\'s flow (and '+REBOUND.minPeak+'+ cfs) in the last '+REBOUND.lookback+' days outside the April to July snowmelt season, and is now steady or dropping and clear (under '+REBOUND.clearFNU+' FNU), hungry fish tend to feed hard. Then half of the cold-water penalty is removed the day it clears, fading to nothing over '+REBOUND.fadeDays+' days. This rule was added in December 2026 and is still being tested against new reports.</p>'
+  +'<p class="small"><b>Flood rebound:</b> muddy water after rain or a flood lowers C, because trout cannot see food. When the river has run at least '+REBOUND.ratio+' times today\'s flow (and '+REBOUND.minPeak+'+ cfs) in the last '+REBOUND.lookback+' days outside the April to July snowmelt season, and is now steady or dropping and clear (under '+REBOUND.clearFNU+' FNU), hungry fish tend to feed hard. The river counts as cleared once its flow has dropped back to within '+REBOUND.clearRatio+' times today\'s flow, because mud lingers longer than the clarity model expects. Half of the cold-water penalty is removed the day it clears, fading to nothing over '+REBOUND.fadeDays+' days. This rule was added in December 2026 and is still being tested against new reports.</p>'
   +'<p class="small">The worst factor counts twice because one bad condition, like 68°F water, ruins fishing no matter how good everything else is.</p></details>'
   +'<details><summary>3. Float safety rules</summary><p class="small">Each kind of boat gets its own answer from flow and water temperature.</p><ul class="small"><li><b>Tubes:</b> 150 to 800 cfs. 800 cfs is the limit a Durango outfitter recommends. Water under 60°F is a caution and under 50°F is a no, even when the flow is in range.</li><li><b>Inflatable kayaks:</b> 250 to 1,800 cfs. 1,800 cfs is the cutoff the same outfitter uses for kayak trips and rentals.</li><li><b>Rafts:</b> 300 to 500 cfs is the minimum, 1,000 to 2,000 cfs is ideal, and about 6,000 cfs is the upper limit for most commercial trips. These come from a City of Durango survey of rafting operators (2006).</li><li>Rising more than 25% in 48 hours moves everything toward caution.</li></ul><p class="small muted">Still to confirm with local outfitters, the City of Durango, or swiftwater rescue: the low-water cutoffs for tubes (150) and kayaks (250), and the 50°F and 60°F cold-water cutoffs.</p></details>'
   +'<details><summary>4. Fly picks</summary><p class="small">Each fly type has a rule built from month, water temperature, flow and clarity. Example: tricos need July to September, flow under about 350 cfs, and clear water. The top matches are shown, and the rules are checked against what fly shops recommended on the same dates.</p></details>';
