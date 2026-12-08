@@ -32,6 +32,9 @@ h3{font-size:1rem;margin:14px 0 6px}
 .pill{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:600;font-size:.9rem;color:#fff}
 .lv-good{background:var(--good)} .lv-ok{background:var(--ok)} .lv-warn{background:var(--warn)} .lv-bad{background:var(--bad)} .lv-none{background:var(--none)}
 .muted{color:var(--muted)} .small{font-size:.86rem}
+.scale{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.scale .pill{font-size:.72rem;padding:2px 7px;opacity:.55}
+.scale .pill.now{opacity:1;outline:2px solid var(--ink);outline-offset:1px}
 ul.notes{margin:8px 0 0;padding-left:18px} ul.notes li{margin:2px 0}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
 .stat b{display:block;font-size:1.25rem}
@@ -232,12 +235,20 @@ function fishingScore(x){ // x: {tw, q, trend (fraction change over 48h), turb, 
   const limiter = T<=F && T<=C ? "water temperature" : (F<=C ? "flow" : "clarity");
   return {score, parts, limiter, ...scoreLabel(score)};
 }
+// Score bands, from the top down. These same bands set the 1 to 5 rating used to compare with fly shop reports.
+const SCALE = [
+  {min:80, max:100, rating:5, label:"Excellent", lv:"good"},
+  {min:60, max:79,  rating:4, label:"Good",      lv:"good"},
+  {min:40, max:59,  rating:3, label:"Fair",      lv:"ok"},
+  {min:22, max:39,  rating:2, label:"Tough",     lv:"warn"},
+  {min:0,  max:21,  rating:1, label:"Poor",      lv:"bad"}
+];
 function scoreLabel(s){
-  if (s>=80) return {rating:5,label:"Excellent",lv:"good"};
-  if (s>=60) return {rating:4,label:"Good",lv:"good"};
-  if (s>=40) return {rating:3,label:"Fair",lv:"ok"};
-  if (s>=22) return {rating:2,label:"Tough",lv:"warn"};
-  return {rating:1,label:"Poor",lv:"bad"};
+  const b=SCALE.find(b=>s>=b.min)||SCALE[SCALE.length-1];
+  return {rating:b.rating,label:b.label,lv:b.lv};
+}
+function scaleHTML(current){ // a small legend of the bands, with today's band outlined
+  return '<div class="scale small">'+[...SCALE].reverse().map(b=>'<span class="pill lv-'+b.lv+(b.label===current?' now':'')+'">'+b.min+' to '+b.max+' '+b.label+'</span>').join(" ")+'</div>';
 }
 function timeAdvice(tw, month, twMax){
   const hi = fin(twMax) ? twMax : tw + 3;
@@ -667,7 +678,7 @@ function render(S,M,F){
   $("c-fish").innerHTML='<div class="label">Fishing score right now</div><div class="big">'+(now.fish.score===null?'n/a':now.fish.score+'<span class="muted" style="font-size:1rem"> / 100</span>')+' <span class="pill lv-'+now.fish.lv+'">'+now.fish.label+'</span></div>'
     +'<ul class="notes small"><li>Biggest limit today: '+now.fish.limiter+'.'+(now.fish.limiter==="clarity"?" In muddy water trout can only see a short distance, so they find less food. Use big, dark or flashy flies.":"")+'</li>'
     +(now.rebound>0?'<li><b>Flood rebound:</b> the river was high until '+niceDate(now.rb.highDate)+' (peak '+fmt(now.rb.peakQ)+' cfs) and has been clear for '+now.rb.clearDays+' day'+(now.rb.clearDays===1?'':'s')+'. Trout that could not see to feed in the muddy water often feed hard as it clears, so the cold-water penalty is reduced ('+Math.round(now.rebound*100)+'% strength, fading over '+REBOUND.fadeDays+' days).</li>':'')
-    +'<li>'+esc(timeAdvice(now.tw,now.month,now.twMax))+'</li></ul>';
+    +'<li>'+esc(timeAdvice(now.tw,now.month,now.twMax))+'</li></ul>'+scaleHTML(now.fish.label);
   $("c-now").innerHTML='<div class="label">The river right now</div><div class="big">'+fmt(now.q)+' <span class="muted" style="font-size:1rem">cfs, '+trendWord(now.trend)+'</span></div>'
     +'<div class="stats small"><div class="stat"><b>'+fmt(now.tw)+'°F</b>water temp '+est(now.twEst)+'</div>'
     +'<div class="stat"><b>'+clarityWord(now.turb)+'</b>'+fmt(now.turb,1)+' FNU '+est(now.turbEst)+'</div>'
@@ -678,7 +689,7 @@ function render(S,M,F){
   $("fc-table").innerHTML="<tr><th>Day</th><th>Flow (cfs)</th><th>Likely range</th><th>Water temp</th><th>Clarity</th><th>Float safety</th><th>Fishing</th></tr>"
     +[...(F.past||[]),...F.days].map(d=>"<tr"+(d.past?' class="muted"':'')+"><td>"+(d.h===0?"<b>Today</b>":niceDate(d.date)+(d.past?" (past)":""))+"</td><td>"+fmt(d.q)+"</td><td>"+(fin(d.lo)?fmt(d.lo)+" to "+fmt(d.hi):(d.h>0?"n/a":"measured"))+"</td><td>"+fmt(d.tw)+"°F</td><td>"+clarityWord(d.turb)+"</td>"
       +'<td><span class="pill lv-'+d.safe.lv+'">'+esc(d.safe.title)+"</span></td><td><b>"+(d.fish.score===null?"n/a":d.fish.score)+"</b> "+d.fish.label+(d.rebound>0?' <span class="tag">flood rebound</span>':'')+"</td></tr>").join("");
-  $("fc-note").textContent=(S.noForecastWx?"The weather forecast did not load, so future days are shown as the same as today and are not a real forecast. ":"")+"Past days use measured flow and the same equations, so you can compare them with what you saw. Likely range covers the middle 80% of the model's misses on the 3 test years. Forecast days use weather forecasts, which add their own error.";
+  $("fc-note").textContent=(S.noForecastWx?"The weather forecast did not load, so future days are shown as the same as today and are not a real forecast. ":"")+"Fishing score bands: "+[...SCALE].reverse().map(b=>b.min+" to "+b.max+" "+b.label).join(", ")+". Past days use measured flow and the same equations, so you can compare them with what you saw. Likely range covers the middle 80% of the model's misses on the 3 test years. Forecast days use weather forecasts, which add their own error.";
   $("chart").innerHTML=chartSVG(S,F);
 
   // flies
@@ -751,6 +762,7 @@ function renderHow(){
   +'<ul class="small"><li><b>T, water temperature:</b> '+pts(T_PTS,"°F")+'</li><li><b>F, flow:</b> '+pts(F_PTS," cfs")+'. Rising more than 10% in 48 hours cuts F by up to half. Dropping water adds 5%.</li><li><b>C, clarity:</b> '+pts(C_PTS," FNU")+'</li><li><b>W, weather:</b> clouds help a little, wind over 10 mph hurts.</li></ul>'
   +'<p class="small"><b>Hot afternoons:</b> the T rating is capped by the day\'s highest water temperature: '+pts(HOT_PTS,"°F")+'. A river that averages 61°F but hits 68°F at 4 pm is not a 100.</p>'
   +'<p class="small"><b>Flood rebound:</b> muddy water after rain or a flood lowers C, because trout cannot see food. When the river has run at least '+REBOUND.ratio+' times today\'s flow (and '+REBOUND.minPeak+'+ cfs) in the last '+REBOUND.lookback+' days outside the April to July snowmelt season, and is now steady or dropping and clear (under '+REBOUND.clearFNU+' FNU), hungry fish tend to feed hard. The river counts as cleared once its flow has dropped back to within '+REBOUND.clearRatio+' times today\'s flow, because mud lingers longer than the clarity model expects. Half of the cold-water penalty is removed the day it clears, fading to nothing over '+REBOUND.fadeDays+' days. This rule was added in December 2026 and is still being tested against new reports.</p>'
+  +'<p class="small"><b>What the score means:</b> '+[...SCALE].reverse().map(b=>b.min+' to '+b.max+' is '+b.label+' ('+b.rating+' of 5)').join(', ')+'. The 1 to 5 number is what gets compared with each fly shop report.</p>'
   +'<p class="small">The worst factor counts twice because one bad condition, like 68°F water, ruins fishing no matter how good everything else is.</p></details>'
   +'<details><summary>3. Float safety rules</summary><p class="small">Each kind of boat gets its own answer from flow and water temperature.</p><ul class="small"><li><b>Tubes:</b> 150 to 800 cfs. 800 cfs is the limit a Durango outfitter recommends. Water under 60°F is a caution and under 50°F is a no, even when the flow is in range.</li><li><b>Inflatable kayaks:</b> 250 to 1,800 cfs. 1,800 cfs is the cutoff the same outfitter uses for kayak trips and rentals.</li><li><b>Rafts:</b> 300 to 500 cfs is the minimum, 1,000 to 2,000 cfs is ideal, and about 6,000 cfs is the upper limit for most commercial trips. These come from a City of Durango survey of rafting operators (2006).</li><li>Rising more than 25% in 48 hours moves everything toward caution.</li></ul><p class="small muted">Still to confirm with local outfitters, the City of Durango, or swiftwater rescue: the low-water cutoffs for tubes (150) and kayaks (250), and the 50°F and 60°F cold-water cutoffs.</p></details>'
   +'<details><summary>4. Fly picks</summary><p class="small">Each fly type has a rule built from month, water temperature, flow and clarity. Example: tricos need July to September, flow under about 350 cfs, and clear water. The top matches are shown, and the rules are checked against what fly shops recommended on the same dates.</p></details>';
