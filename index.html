@@ -110,13 +110,19 @@ a{color:var(--accent)}
 </div>
 
 <div class="card section">
+  <h2>Water temperature checked against River Watch</h2>
+  <p class="small muted">The river's temperature sensor is off for part of the year, so the page has to estimate water temperature then. River Watch of Colorado volunteers measure the Animas in Durango about once a month with a thermometer, all year. This compares the page's estimate to their real readings on days the sensor was off.</p>
+  <div id="rw" class="muted">Waiting for data...</div>
+</div>
+
+<div class="card section">
   <h2>How it works</h2>
   <div id="how"></div>
 </div>
 
 <footer>
   <p><b>Not official safety guidance.</b> Rivers change fast. Check with local outfitters and the City of Durango before you float, and always wear a life jacket.</p>
-  <p>Data: U.S. Geological Survey gauges 09361500 (Animas River at Durango), 09359020 (below Silverton) and 09359500 (Tall Timber) and Open-Meteo weather. Fishing reports: Duranglers (via sportfishingreport.com) and Heads Up Flyfishing (via Orvis fishing reports), summarized, not copied. Tubing and inflatable kayak flow limits: Mild to Wild Rafting. Rafting flow ranges: City of Durango, Rafting and Water Flows survey of Lower Animas operators (RPI Consulting, 2006).</p>
+  <p>Data: U.S. Geological Survey gauges 09361500 (Animas River at Durango), 09359020 (below Silverton) and 09359500 (Tall Timber) and Open-Meteo weather. Winter water temperature check: River Watch of Colorado volunteer samples, via the Water Quality Portal. Fishing reports: Duranglers (via sportfishingreport.com) and Heads Up Flyfishing (via Orvis fishing reports), summarized, not copied. Tubing and inflatable kayak flow limits: Mild to Wild Rafting. Rafting flow ranges: City of Durango, Rafting and Water Flows survey of Lower Animas operators (RPI Consulting, 2006).</p>
   <p>Built by Micah Donaldson. AI tools used: Claude (Anthropic) helped write the code, collect the reports, and design the equations.</p>
 </footer>
 </main>
@@ -130,6 +136,7 @@ const BASIN   = {lat:37.81,   lon:-107.66};     // Silverton area: snowmelt and 
 const START = "2011-01-01";                      // how far back the training history goes
 const TEST_YEARS = 3;                            // most recent years held out for testing
 const LEADS = [1,2,3,4,5];
+const RIVER_WATCH_SITES = ["CORIVWCH_WQX-91","CORIVWCH_WQX-523"];   // River Watch of Colorado volunteer sites on the Animas in Durango
 const UPSTREAM = {"09359020":"Animas below Silverton", "09359500":"Animas at Tall Timber"};   // gauges upstream of Durango
 // Versions of the flow model that compete. The page keeps whichever does best on a validation period.
 const FLOW_VARIANTS = [
@@ -707,6 +714,73 @@ function renderHow(){
   +'<details><summary>4. Fly picks</summary><p class="small">Each fly type has a rule built from month, water temperature, flow and clarity. Example: tricos need July to September, flow under about 350 cfs, and clear water. The top matches are shown, and the rules are checked against what fly shops recommended on the same dates.</p></details>';
 }
 
+/* ================= River Watch check ================= */
+// River Watch of Colorado volunteers sample the river about once a month. Their thermometer readings are a
+// real measurement on winter days when the USGS sensor is off, so they show whether the temperature model is right then.
+function parseCSV(text){
+  const rows=[]; let row=[], f="", q=false;
+  for(let i=0;i<text.length;i++){ const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){f+='"';i++;} else q=false; } else f+=c; }
+    else if(c==='"') q=true;
+    else if(c===','){ row.push(f); f=""; }
+    else if(c==='\n'){ row.push(f); rows.push(row); row=[]; f=""; }
+    else if(c!=='\r') f+=c;
+  }
+  if(f!==""||row.length){ row.push(f); rows.push(row); }
+  return rows;
+}
+async function loadRiverWatch(){
+  const url="https://www.waterqualitydata.us/data/Result/search?"+RIVER_WATCH_SITES.map(s=>"siteid="+s).join("&")
+    +"&characteristicName="+encodeURIComponent("Temperature, sample")+"&characteristicName="+encodeURIComponent("Temperature, water")
+    +"&startDateLo="+START.slice(5,7)+"-"+START.slice(8,10)+"-"+START.slice(0,4)+"&mimeType=csv&dataProfile=narrowResult&zip=no";
+  const day=todayDenver();
+  try{const c=JSON.parse(localStorage.getItem("animas_rw")||"null"); if(c&&c.day===day) return c.list;}catch(e){}
+  const r=await fetch(url); if(!r.ok) throw new Error("HTTP "+r.status+" from the Water Quality Portal");
+  const rows=parseCSV(await r.text()), head=rows.shift()||[];
+  const col=name=>head.indexOf(name);
+  const iSite=col("MonitoringLocationIdentifier"), iDate=col("ActivityStartDate"), iVal=col("ResultMeasureValue"),
+        iUnit=head.findIndex(h=>h==="ResultMeasure/MeasureUnitCode"), iTime=head.findIndex(h=>h==="ActivityStartTime/Time");
+  if(iDate<0||iVal<0) throw new Error("River Watch data came back in an unexpected format");
+  const byDay={};
+  for(const x of rows){
+    const v=parseFloat(x[iVal]); if(!fin(v)) continue;
+    const unit=(iUnit>=0?x[iUnit]:"deg C").toLowerCase(), f=unit.includes("f")?v:c2f(v);
+    if(f<30||f>85) continue;   // skip impossible values
+    const d=x[iDate]; (byDay[d]=byDay[d]||{vals:[],time:iTime>=0?x[iTime]:"",site:iSite>=0?x[iSite]:""}).vals.push(f);
+  }
+  const list=Object.entries(byDay).map(([date,o])=>({date,f:mean(o.vals),time:o.time,site:o.site})).sort((a,b)=>a.date<b.date?-1:1);
+  try{localStorage.setItem("animas_rw",JSON.stringify({day,list}));}catch(e){}
+  return list;
+}
+function checkRiverWatch(S,M,list){
+  const off=[], on=[];
+  for(const r of list){
+    const t=S.idx[r.date]; if(t===undefined||t>=S.t0) continue;
+    if(fin(S.Tw[t])) on.push({...r, ref:S.Tw[t]});                  // sensor working: compare the two measurements
+    else { const m=estTemp(S,M,S.Q,t); if(fin(m)) off.push({...r, ref:m}); }   // sensor off: test the model
+  }
+  const stats=a=>a.length?{n:a.length, mae:mean(a.map(x=>Math.abs(x.ref-x.f))), bias:mean(a.map(x=>x.ref-x.f)), within2:a.filter(x=>Math.abs(x.ref-x.f)<=2).length}:{n:0};
+  return {off, on, sOff:stats(off), sOn:stats(on)};
+}
+function renderRiverWatch(V){
+  const el=$("rw");
+  if(!V.sOff.n&&!V.sOn.n){ el.textContent="No River Watch readings matched days in the river history."; return; }
+  const sgn=v=>(v>=0?"+":"")+fmt(v,1);
+  let h="";
+  if(V.sOff.n){
+    h+='<p>On <b>'+V.sOff.n+'</b> days when the USGS sensor was off, the page\'s estimate missed River Watch\'s reading by <b>'+fmt(V.sOff.mae,1)+'°F</b> on average, and landed within 2°F on <b>'+V.sOff.within2+' of '+V.sOff.n+'</b> days. '
+      +'On average the estimate ran <b>'+sgn(V.sOff.bias)+'°F</b> '+(V.sOff.bias>=0?"warmer":"colder")+' than the volunteers measured.</p>';
+  }
+  if(V.sOn.n) h+='<p class="small">For comparison, on <b>'+V.sOn.n+'</b> days when the sensor was working, River Watch and the sensor\'s daily average differed by '+fmt(V.sOn.mae,1)+'°F on average ('+sgn(V.sOn.bias)+'°F, sensor minus River Watch). Some gap is normal: River Watch takes one reading, usually in the morning, and the sensor averages the whole day.</p>';
+  const recent=V.off.slice(-12).reverse();
+  if(recent.length){
+    h+='<div class="tablewrap"><table><tr><th>Date</th><th>River Watch measured</th><th>Page estimate</th><th>Difference</th></tr>';
+    for(const x of recent) h+="<tr><td>"+x.date+"</td><td>"+fmt(x.f)+"°F</td><td>"+fmt(x.ref)+"°F</td><td>"+sgn(x.ref-x.f)+"°F</td></tr>";
+    h+="</table></div><p class=\"small muted\">Most recent "+recent.length+" sensor-off readings shown. River Watch records temperature to the nearest half or whole degree Celsius (about 1°F), and its data is uploaded months after sampling. Source: River Watch of Colorado via the Water Quality Portal, sites "+RIVER_WATCH_SITES.join(" and ")+".</p>";
+  }
+  el.innerHTML=h; el.classList.remove("muted");
+}
+
 /* ================= Run ================= */
 async function main(){
   renderHow();
@@ -721,6 +795,8 @@ async function main(){
     const when=S.live.qTime?new Date(S.live.qTime).toLocaleString("en-US",{timeZone:"America/Denver",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"n/a";
     $("status").innerHTML="Latest gauge reading: "+when+" (Durango time)."+(S.errors.length?' <span class="err">Some data did not load, so parts of this page use fallbacks: '+esc(S.errors.join("; "))+"</span>":"");
     window.__river={S,M,F};
+    loadRiverWatch().then(list=>{ const V=checkRiverWatch(S,M,list); window.__river.rw=V; renderRiverWatch(V); })
+      .catch(e=>{ $("rw").innerHTML='<span class="err">River Watch data did not load ('+esc(e.message)+').</span>'; console.error(e); });
   }catch(e){
     $("status").innerHTML='<span class="err">'+esc(e.message)+"</span> Check your internet connection and reload.";
     console.error(e);
