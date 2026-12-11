@@ -40,6 +40,9 @@ h3{font-size:1rem;margin:14px 0 6px}
 details.card>summary{cursor:pointer}
 details.card>summary h2{display:inline;margin:0}
 details.card[open]>summary{margin-bottom:10px}
+.kit{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}
+.kit h3{margin:0 0 4px}
+.kit ul{margin:4px 0 0;padding-left:18px} .kit li{margin:3px 0}
 .event{border-left:4px solid var(--warn);padding-left:12px}
 .scale{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
 .scale .pill{font-size:.72rem;padding:2px 7px;opacity:.55}
@@ -102,7 +105,8 @@ a{color:var(--accent)}
 </div>
 
 <div class="card section">
-  <h2>What to tie on today</h2>
+  <h2>Your kit for today</h2>
+  <p class="small muted">What to tie on, how to rig it, what to pack and when to go, built from today's conditions.</p>
   <div id="flies" class="muted">Waiting for data...</div>
 </div>
 
@@ -320,7 +324,7 @@ const FLY_INFO = {
   midge:{name:"Midges",ex:"Zebra Midge, Black Midge Pupa, Griffith's Gnat (sizes 18 to 24)",when:"Cold water. Fish them deep and slow, or on top when fish are sipping."},
   bwo:{name:"Blue-winged olives",ex:"RS2, Juju Baetis, Parachute Adams (sizes 18 to 22)",when:"Spring and fall, best on cloudy afternoons."},
   stone:{name:"Stoneflies and big nymphs",ex:"Pat's Rubberlegs, 20 Incher, Golden Stone (sizes 4 to 12)",when:"Higher flows. Fish the soft water along the banks."},
-  streamer:{name:"Streamers",ex:"Sculpinator, Sparkle Minnow, Dungeon",when:"Off-color or high water, and low light. Go big, dark and flashy in dirty water."},
+  streamer:{name:"Streamers",ex:"Sculpinator, Sparkle Minnow, Dungeon (sizes 2 to 8)",when:"Off-color or high water, and low light. Go big, dark and flashy in dirty water."},
   caddis:{name:"Caddis",ex:"Elk Hair Caddis, Graphic Caddis, Peacock Caddis (sizes 14 to 18)",when:"Late spring through summer. Evenings are best."},
   pmd:{name:"Pale morning duns",ex:"PMD Vis-A-Dun, Split Back PMD, Pheasant Tail (sizes 16 to 18)",when:"Summer mornings."},
   trico:{name:"Tricos",ex:"Trico Spinner, Drowned Trico (size 22)",when:"Late summer mornings in low, clear water."},
@@ -626,7 +630,7 @@ function forecast(S,M){
       d.tw=estTemp(S,M,Qf,t); d.twMax=estTempMax(S,M,Qf,t,d.tw); d.turb=estTurb(S,M,Qf,t); d.twEst=d.turbEst=true;
       d.trend=Qf[t]/Qf[t-2]-1; d.wind=S.D.wind[t]; d.cloud=NaN;
     }
-    d.air=S.D.t[t]; d.rain=S.D.pr[t];
+    d.air=S.D.t[t]; d.airHi=S.D.hi[t]; d.rain=S.D.pr[t];
     d.rb=floodRebound(S,M,Qf,t,d.turb,d.trend); d.rebound=d.rb.strength;
     d.fish=fishingScore(d); d.safe=floatSafety(d); d.month=month(d.date);
     days.push(d);
@@ -720,6 +724,35 @@ function eventsHTML(now){
     +'<p class="small" style="margin:6px 0 0"><b>How it changes the score:</b> trout that could not see to feed in the muddy water often feed hard once it clears, so the flood rebound rule removes '+Math.round(now.rebound*50)+'% of today\'s cold-water penalty. The boost fades to zero by '+niceDate(ends)+'.</p></div>';
 }
 
+function kitHTML(now,F){
+  const picks=topFlies(now), keys=picks.map(p=>p.key), tw=now.tw, q=now.q, tu=fin(now.turb)?now.turb:5;
+  const hi=fin(now.airHi)?now.airHi:now.air, wind=fin(now.wind)?now.wind:0, rain=fin(now.rain)?now.rain:0;
+  // the rig
+  const dries=keys.filter(k=>["caddis","pmd","trico","hopper"].includes(k)&&tw>=50);
+  let rig;
+  if(keys[0]==="streamer"||tu>=25) rig="Streamer on a heavy leader or sink tip, 0X to 2X tippet. Strip it slowly along the banks and through soft water.";
+  else if(dries.includes("hopper")) rig="Dry-dropper: a hopper with a small nymph 18 to 24 inches below it.";
+  else if(dries.length) rig="Dry fly on a 9-foot leader. If nothing is rising, add a small nymph dropper.";
+  else rig="Nymph rig: a bigger nymph with a small midge or BWO dropper 18 inches below, under an indicator. Add split shot so it rides near the bottom.";
+  const tippet=tu>=12?"3X to 4X tippet, since fish can't see it well in off-color water.":(keys.includes("trico")||(keys[0]==="midge"&&tu<5))?"6X to 7X tippet for the small flies.":(q<300?"5X to 6X tippet in low, clear water.":"5X tippet.");
+  // what to pack
+  const pack=["Colorado fishing license with the habitat stamp","Polarized sunglasses, a net, forceps and nippers"];
+  pack.push(tw<60?"Waders and wading boots ("+Math.round(tw)+"°F water)":"Wading boots; wet wading is fine in "+Math.round(tw)+"°F water");
+  if(hi<45) pack.push("Warm layers, a hat and fingerless gloves"+(hi<32?", plus hand warmers. Guides will ice up: dip the rod tip in the river to clear them":""));
+  if(rain>.04) pack.push("A rain jacket");
+  if(wind>12) pack.push("A heavier rod (6-weight) for the wind, or shorten your casts");
+  if(q>700) pack.push("A wading staff, and stay close to the banks in high water");
+  if(tw>=63) pack.push("A stream thermometer, and keep fish in the water when you release them");
+  if(hi>=75) pack.push("Sunscreen and plenty of water");
+  // flies
+  const flies=picks.length?picks.map(p=>{const i=FLY_INFO[p.key];return '<div class="fly"><b>'+i.name+'</b> <span class="muted small">match '+Math.round(p.score*100)+'%</span><div class="bar"><i style="width:'+Math.round(p.score*100)+'%"></i></div><div class="small">'+esc(i.ex)+'</div><div class="small muted">'+esc(i.when)+'</div></div>';}).join("")
+    :'<p class="small">No strong match. Try a general nymph rig.</p>';
+  return '<div class="kit"><div><h3>What to tie on</h3>'+flies+'</div>'
+    +'<div><h3>How to rig it</h3><p class="small" style="margin:0">'+esc(rig)+' '+esc(tippet)+'</p>'
+    +'<h3 style="margin-top:14px">What to pack</h3><ul class="small">'+pack.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>'
+    +'<h3 style="margin-top:14px">When to go</h3><p class="small" style="margin:0">'+esc(timeAdvice(tw,now.month,now.twMax))+' '+bestDay(F)+'</p></div></div>';
+}
+
 function render(S,M,F){
   const now=F.days[0];
   $("c-safety").innerHTML='<div class="label">Float safety right now</div><div class="big"><span class="pill lv-'+now.safe.lv+'">'+esc(now.safe.title)+'</span></div>'
@@ -747,9 +780,7 @@ function render(S,M,F){
   $("chart").innerHTML=chartSVG(S,F);
 
   // flies
-  const picks=topFlies(now);
-  $("flies").innerHTML=picks.length?picks.map(p=>{const i=FLY_INFO[p.key];return '<div class="fly"><b>'+i.name+'</b> <span class="muted small">match '+Math.round(p.score*100)+'%</span><div class="bar"><i style="width:'+Math.round(p.score*100)+'%"></i></div><div class="small">'+esc(i.ex)+'</div><div class="small muted">'+esc(i.when)+'</div></div>';}).join("")
-    :"No strong match. Try a general nymph rig.";
+  $("flies").innerHTML=kitHTML(now,F);
   $("flies").classList.remove("muted");
 
   // report card
