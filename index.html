@@ -32,6 +32,15 @@ h3{font-size:1rem;margin:14px 0 6px}
 .pill{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:600;font-size:.9rem;color:#fff}
 .lv-good{background:var(--good)} .lv-ok{background:var(--ok)} .lv-warn{background:var(--warn)} .lv-bad{background:var(--bad)} .lv-none{background:var(--none)}
 .muted{color:var(--muted)} .small{font-size:.86rem}
+.hero{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}
+.reason{font-size:1.08rem;font-weight:600;margin:6px 0}
+.fac{display:grid;grid-template-columns:150px 1fr 38px;gap:8px;align-items:center;font-size:.88rem;margin:5px 0}
+.fac .bar{margin:0;height:8px}
+.fac.worst span:first-child{font-weight:700}
+details.card>summary{cursor:pointer}
+details.card>summary h2{display:inline;margin:0}
+details.card[open]>summary{margin-bottom:10px}
+.event{border-left:4px solid var(--warn);padding-left:12px}
 .scale{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
 .scale .pill{font-size:.72rem;padding:2px 7px;opacity:.55}
 .scale .pill.now{opacity:1;outline:2px solid var(--ink);outline-offset:1px}
@@ -72,14 +81,17 @@ a{color:var(--accent)}
 <main>
 <header>
   <h1>Animas River Conditions</h1>
-  <p>Durango, Colorado. Live river data plus a machine learning forecast for floating safety and fishing.</p>
+  <p>Durango, Colorado. Live river data plus a machine learning forecast for fishing and floating.</p>
   <div id="status">Loading live data...</div>
 </header>
 
+<div class="card section" id="c-fish"><div class="label">Fishing today</div><div class="big">...</div></div>
+
+<div class="card section" id="c-events" hidden></div>
+
 <div class="grid">
-  <div class="card" id="c-safety"><div class="label">Float safety right now</div><div class="big">...</div></div>
-  <div class="card" id="c-fish"><div class="label">Fishing score right now</div><div class="big">...</div></div>
   <div class="card" id="c-now"><div class="label">The river right now</div><div class="big">...</div></div>
+  <div class="card" id="c-safety"><div class="label">Float safety right now</div><div class="big">...</div></div>
 </div>
 
 <div class="card section">
@@ -94,34 +106,37 @@ a{color:var(--accent)}
   <div id="flies" class="muted">Waiting for data...</div>
 </div>
 
-<div class="card section">
-  <h2>Model report card</h2>
+<h2 style="margin:22px 2px 0">See the details</h2>
+<p class="small muted" style="margin:4px 2px 0">How the models were built and tested. Tap a section to open it.</p>
+
+<details class="card section">
+  <summary><h2>Model report card</h2> <span class="muted small" id="s-report"></span></summary>
   <p class="small muted">Every time this page loads it downloads the river and weather history, trains its models in your browser, and tests them on the most recent 3 years, which the models never saw during training.</p>
   <div id="report" class="muted">Training...</div>
-</div>
+</details>
 
-<div class="card section">
-  <h2>Checked against local fly shop reports</h2>
+<details class="card section">
+  <summary><h2>Checked against local fly shop reports</h2> <span class="muted small" id="s-valid"></span></summary>
   <p class="small muted">Each row is a real dated report from a Durango area fly shop. The tool scores that same day from river data, then compares its answer to what the shop said.</p>
   <div id="valid" class="muted">Waiting for data...</div>
-</div>
+</details>
 
-<div class="card section">
-  <h2>Fair test: reports the equations never saw</h2>
+<details class="card section">
+  <summary><h2>Fair test: reports the equations never saw</h2> <span class="muted small" id="s-test"></span></summary>
   <p class="small muted">These fly shop reports were set aside before any curve was adjusted, so they were never used to tune the score. This is the real accuracy check.</p>
   <div id="test" class="muted">Waiting for data...</div>
-</div>
+</details>
 
-<div class="card section">
-  <h2>Water temperature checked against River Watch</h2>
+<details class="card section">
+  <summary><h2>Water temperature checked against River Watch</h2> <span class="muted small" id="s-rw"></span></summary>
   <p class="small muted">The river's temperature sensor is off for part of the year, so the page has to estimate water temperature then. River Watch of Colorado volunteers measure the Animas in Durango about once a month with a thermometer, all year. This compares the page's estimate to their real readings on days the sensor was off.</p>
   <div id="rw" class="muted">Waiting for data...</div>
-</div>
+</details>
 
-<div class="card section">
-  <h2>How it works</h2>
+<details class="card section">
+  <summary><h2>How it works</h2></summary>
   <div id="how"></div>
-</div>
+</details>
 
 <footer>
   <p><b>Not official safety guidance.</b> Rivers change fast. Check with local outfitters and the City of Durango before you float, and always wear a life jacket.</p>
@@ -670,15 +685,54 @@ const est=b=>b?'<span class="tag">model estimate</span>':'<span class="tag">sens
 function clarityWord(t){return !fin(t)?"unknown":t<5?"Clear":t<12?"Slightly off":t<30?"Off-color":t<80?"Muddy":"Very muddy";}
 function trendWord(r){return !fin(r)?"":r>.1?"rising":r<-.05?"dropping":"steady";}
 
+function listJoin(a){return a.length<2?a.join(""):a.slice(0,-1).join(", ")+" and "+a[a.length-1];}
+function reasonLine(d){ // one line: the rating and why
+  if(d.fish.score===null) return "Not enough data to score today.";
+  const p=d.fish.parts, keys=["T","F","C"], name={T:"water temperature",F:"flow",C:"clarity"};
+  const bad=k=>k==="T"?(d.tw<54?"the water is cold":"the water is warm")
+    :k==="F"?(fin(d.trend)&&d.trend>.1?"the river is rising fast":d.q>700?"the river is high":"the river is low")
+    :"the water is muddy";
+  const good=keys.filter(k=>p[k]>=.85).map(k=>name[k]), weak=keys.filter(k=>p[k]<.6).sort((a,b)=>p[a]-p[b]);
+  let s=d.fish.label+": ";
+  if(!weak.length) s+=good.length===3?"temperature, flow and clarity all look good":"conditions are decent and nothing is holding it back much";
+  else s+=(good.length?listJoin(good)+(good.length>1?" are":" is")+" good, but ":"")+listJoin(weak.map(bad));
+  if(p.WX<.8) s+=", and wind may make it harder";
+  return s.charAt(0).toUpperCase()+s.slice(1)+".";
+}
+function bestDay(F){
+  const ds=F.days.filter(d=>d.fish.score!==null); if(!ds.length) return "";
+  const b=ds.reduce((a,c)=>c.fish.score>a.fish.score?c:a);
+  return b.h===0?"Today is the best day of the next 5.":"Best day of the next 5: <b>"+niceDate(b.date)+"</b>, "+b.fish.score+" ("+b.fish.label+").";
+}
+function factorsHTML(d){
+  const p=d.fish.parts; if(!p||!fin(p.T)) return "";
+  const rows=[["Water temperature","T",35],["Flow","F",25],["Clarity","C",25],["Weather","WX",15]];
+  const worst=["T","F","C"].reduce((a,k)=>p[k]<p[a]?k:a,"T");
+  return '<div class="small muted" style="margin-bottom:4px">How each part scored today (0 to 100)</div>'
+    +rows.map(([lab,k,w])=>{const v=Math.round(p[k]*100);return '<div class="fac'+(k===worst?' worst':'')+'"><span>'+lab+' <span class="muted">('+w+'%)</span></span><div class="bar"><i style="width:'+v+'%"></i></div><span>'+v+'</span></div>';}).join("")
+    +'<p class="small muted" style="margin:6px 0 0">The weakest part counts twice. The weights in brackets and the cutoffs behind each curve are my own choices, tuned on local fly shop reports. See How it works.</p>';
+}
+function eventsHTML(now){
+  if(!(now.rebound>0)||!now.rb) return "";
+  const r=now.rb, ends=addDays(r.clearDate,REBOUND.fadeDays);
+  return '<div class="label">River events</div><div class="event"><h3 style="margin:6px 0 4px">Flood, '+niceDate(r.peakDate)+'</h3>'
+    +'<p class="small" style="margin:0">The Animas peaked at <b>'+fmt(r.peakQ)+' cfs</b> on '+niceDate(r.peakDate)+' and stayed high until '+niceDate(r.highDate)+'. It counted as cleared on '+niceDate(r.clearDate)+', when the flow dropped back near today\'s level.</p>'
+    +'<p class="small" style="margin:6px 0 0"><b>How it changes the score:</b> trout that could not see to feed in the muddy water often feed hard once it clears, so the flood rebound rule removes '+Math.round(now.rebound*50)+'% of today\'s cold-water penalty. The boost fades to zero by '+niceDate(ends)+'.</p></div>';
+}
+
 function render(S,M,F){
   const now=F.days[0];
   $("c-safety").innerHTML='<div class="label">Float safety right now</div><div class="big"><span class="pill lv-'+now.safe.lv+'">'+esc(now.safe.title)+'</span></div>'
     +'<div class="small">'+now.safe.crafts.map(c=>'<div class="craft"><i class="dot d-'+c[1].lv+'"></i><span><b>'+c[0]+':</b> '+esc(c[1].text)+'</span></div>').join("")+'</div>'
     +'<ul class="notes small muted">'+now.safe.notes.map(n=>"<li>"+esc(n)+"</li>").join("")+"</ul>";
-  $("c-fish").innerHTML='<div class="label">Fishing score right now</div><div class="big">'+(now.fish.score===null?'n/a':now.fish.score+'<span class="muted" style="font-size:1rem"> / 100</span>')+' <span class="pill lv-'+now.fish.lv+'">'+now.fish.label+'</span></div>'
-    +'<ul class="notes small"><li>Biggest limit today: '+now.fish.limiter+'.'+(now.fish.limiter==="clarity"?" In muddy water trout can only see a short distance, so they find less food. Use big, dark or flashy flies.":"")+'</li>'
-    +(now.rebound>0?'<li><b>Flood rebound:</b> the river was high until '+niceDate(now.rb.highDate)+' (peak '+fmt(now.rb.peakQ)+' cfs) and has been clear for '+now.rb.clearDays+' day'+(now.rb.clearDays===1?'':'s')+'. Trout that could not see to feed in the muddy water often feed hard as it clears, so the cold-water penalty is reduced ('+Math.round(now.rebound*100)+'% strength, fading over '+REBOUND.fadeDays+' days).</li>':'')
-    +'<li>'+esc(timeAdvice(now.tw,now.month,now.twMax))+'</li></ul>'+scaleHTML(now.fish.label);
+  $("c-fish").innerHTML='<div class="hero"><div><div class="label">Fishing today</div><div class="big">'+(now.fish.score===null?'n/a':now.fish.score+'<span class="muted" style="font-size:1rem"> / 100</span>')+' <span class="pill lv-'+now.fish.lv+'">'+now.fish.label+'</span></div>'
+    +'<div class="reason">'+esc(reasonLine(now))+'</div>'
+    +'<ul class="notes small"><li>'+bestDay(F)+'</li>'
+    +(now.fish.limiter==="clarity"?'<li>In muddy water trout can only see a short distance, so they find less food. Use big, dark or flashy flies.</li>':'')
+    +(now.rebound>0?'<li>The flood rebound rule is raising today\'s score. See River events below.</li>':'')
+    +'<li>'+esc(timeAdvice(now.tw,now.month,now.twMax))+'</li></ul>'+scaleHTML(now.fish.label)+'</div>'
+    +'<div>'+factorsHTML(now)+'</div></div>';
+  { const ev=eventsHTML(now); $("c-events").innerHTML=ev; $("c-events").hidden=!ev; }
   $("c-now").innerHTML='<div class="label">The river right now</div><div class="big">'+fmt(now.q)+' <span class="muted" style="font-size:1rem">cfs, '+trendWord(now.trend)+'</span></div>'
     +'<div class="stats small"><div class="stat"><b>'+fmt(now.tw)+'°F</b>water temp '+est(now.twEst)+'</div>'
     +'<div class="stat"><b>'+clarityWord(now.turb)+'</b>'+fmt(now.turb,1)+' FNU '+est(now.turbEst)+'</div>'
@@ -709,8 +763,12 @@ function render(S,M,F){
   h+='<p class="small muted">Trained on data before '+M.split+', tested on everything after. For flow, three versions of the model compete on '+M.valStart+' to '+M.split+' and only the winner is graded on the test years. The flow test used the weather that really happened, so real forecasts will be a little worse. A negative improvement means the simple guess won, and the page says so.</p>';
   $("report").innerHTML=h; $("report").classList.remove("muted");
 
-  renderValidation(checkReports(S,M));
-  renderValidation(checkReports(S,M,TEST_REPORTS),"test",true);
+  const Vt=checkReports(S,M), Vf=checkReports(S,M,TEST_REPORTS);
+  renderValidation(Vt);
+  renderValidation(Vf,"test",true);
+  const m1=M.flow[1]; if(m1&&fin(m1.skill)) $("s-report").textContent="1-day flow forecast "+Math.round(m1.skill*100)+"% better than \"same as today\"";
+  if(Vt.rows.length) $("s-valid").textContent=Vt.within+" of "+Vt.rows.length+" within one step";
+  if(Vf.rows.length) $("s-test").textContent=Vf.exact+" of "+Vf.rows.length+" exact, "+Vf.within+" of "+Vf.rows.length+" within one step";
 }
 
 function renderValidation(V,el="valid",isTest=false){
@@ -833,6 +891,7 @@ function renderRiverWatch(V){
     h+="</table></div><p class=\"small muted\">Most recent "+recent.length+" sensor-off readings shown. River Watch records temperature to the nearest half or whole degree Celsius (about 1°F), and its data is uploaded months after sampling. Source: River Watch of Colorado via the Water Quality Portal, sites "+RIVER_WATCH_SITES.join(" and ")+".</p>";
   }
   el.innerHTML=h; el.classList.remove("muted");
+  if(V.sOff.n) $("s-rw").textContent="estimate off by "+fmt(V.sOff.mae,1)+"°F on average";
 }
 
 /* ================= Run ================= */
