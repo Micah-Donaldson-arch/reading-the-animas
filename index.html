@@ -747,7 +747,19 @@ function kitHTML(now,F){
   // flies
   const flies=picks.length?picks.map(p=>{const i=FLY_INFO[p.key];return '<div class="fly"><b>'+i.name+'</b> <span class="muted small">match '+Math.round(p.score*100)+'%</span><div class="bar"><i style="width:'+Math.round(p.score*100)+'%"></i></div><div class="small">'+esc(i.ex)+'</div><div class="small muted">'+esc(i.when)+'</div></div>';}).join("")
     :'<p class="small">No strong match. Try a general nymph rig.</p>';
-  return '<div class="kit"><div><h3>What to tie on</h3>'+flies+'</div>'
+  // say why the picks repeat, and what would change them
+  let why="";
+  const yest=(F.past||[]).slice(-1)[0];
+  if(yest&&picks.length){
+    const yk=topFlies(yest).map(p=>p.key).join(",");
+    if(yk===keys.join(",")) why="Same flies as yesterday, because the river hasn't changed much. ";
+  }
+  const m=now.month, hints=[];
+  if(!keys.includes("bwo")&&(m>=9||m<=5)&&tw<39) hints.push("Blue-winged olives start showing up when the water gets above about 39°F, often on cloudy afternoons");
+  if(keys.includes("streamer")&&tu<8&&q<600) hints.push("streamers move up if the water turns muddy or the flow rises above about 600 cfs");
+  if(!keys.includes("stone")&&m>=3&&m<=7&&q<400) hints.push("stoneflies join in as spring flows rise");
+  if(hints.length) why+=hints.map((h,i)=>i?h:h.charAt(0).toUpperCase()+h.slice(1)).join(", and ")+".";
+  return '<div class="kit"><div><h3>What to tie on</h3>'+flies+(why?'<p class="small muted" style="margin:6px 0 0">'+esc(why)+'</p>':'')+'</div>'
     +'<div><h3>How to rig it</h3><p class="small" style="margin:0">'+esc(rig)+' '+esc(tippet)+'</p>'
     +'<h3 style="margin-top:14px">What to pack</h3><ul class="small">'+pack.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>'
     +'<h3 style="margin-top:14px">When to go</h3><p class="small" style="margin:0">'+esc(timeAdvice(tw,now.month,now.twMax))+' '+bestDay(F)+'</p></div></div>';
