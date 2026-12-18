@@ -707,6 +707,7 @@ function reasonLine(d){ // one line: the rating and why
   return s.charAt(0).toUpperCase()+s.slice(1)+".";
 }
 function bestDay(F){
+  if(F.noWx) return "";   // no weather forecast, so future days are only copies of today
   const ds=F.days.filter(d=>d.fish.score!==null); if(!ds.length) return "";
   const b=ds.reduce((a,c)=>c.fish.score>a.fish.score?c:a);
   return b.h===0?"Today is the best day of the next 5.":"Best day of the next 5: <b>"+niceDate(b.date)+"</b>, "+b.fish.score+" ("+b.fish.label+").";
@@ -769,6 +770,7 @@ function kitHTML(now,F){
 }
 
 function render(S,M,F){
+  F.noWx=!!S.noForecastWx;
   const now=F.days[0];
   $("c-safety").innerHTML='<div class="label">Float safety right now</div><div class="big"><span class="pill lv-'+now.safe.lv+'">'+esc(now.safe.title)+'</span></div>'
     +'<div class="small">'+now.safe.crafts.map(c=>'<div class="craft"><i class="dot d-'+c[1].lv+'"></i><span><b>'+c[0]+':</b> '+esc(c[1].text)+'</span></div>').join("")+'</div>'
