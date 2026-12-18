@@ -285,17 +285,18 @@ function timeAdvice(tw, month, twMax){
 const LIMITS = {tubeMin:150, tubeMax:800, ikMin:250, ikMax:1800, raftMin:300, raftLow:500, raftIdealLo:1000, raftIdealHi:2000, raftMax:6000, cold:50, cool:60};
 function floatSafety(x){ // {q, tw, trend, turb}
   const q=x.q, tw=x.tw, L=LIMITS, t=Math.round(tw);
-  const cold=fin(tw)&&tw<L.cold, cool=fin(tw)&&tw<L.cool, rising=fin(x.trend)&&x.trend>.25&&q>=L.tubeMin;
+  const cold=!fin(tw)||tw<L.cold, cool=!fin(tw)||tw<L.cool, rising=fin(x.trend)&&x.trend>.25&&q>=L.tubeMin;
   const st=(lv,text)=>({lv,text});
   let tube, ik, raft;
+  const wt=fin(tw)?t+"°F water":"water of unknown temperature";
   if(q<L.tubeMin) tube=st("no","Too low. You would scrape and walk.");
   else if(q>L.tubeMax) tube=st("no","No. Above the 800 cfs tubing limit.");
-  else if(cold) tube=st("no","No. Flow is in range, but "+t+"°F water is too cold to sit in.");
-  else if(cool) tube=st("care","Flow is in range, but the water is cold ("+t+"°F). Short trips, wetsuit advised.");
+  else if(cold) tube=st("no","No. Flow is in range, but "+wt+" is too cold to sit in.");
+  else if(cool) tube=st("care","Flow is in range, but the water is cold ("+(fin(tw)?t+"°F":"temperature unknown")+"). Short trips, wetsuit advised.");
   else tube=st("go","Yes. Inside the recommended range.");
   if(q<L.ikMin) ik=st("no","Too low.");
   else if(q>L.ikMax) ik=st("no","No. Above the 1,800 cfs limit outfitters use.");
-  else if(cold) ik=st("care","Flow is in range. Wetsuit or drysuit needed in "+t+"°F water.");
+  else if(cold) ik=st("care","Flow is in range. Wetsuit or drysuit needed in "+wt+".");
   else ik=st("go","Yes. Inside the range outfitters use.");
   if(q<L.raftMin) raft=st("no","Too low for rafts.");
   else if(q<L.raftLow) raft=st("care","Very low. Slow and scrapy.");
@@ -314,7 +315,8 @@ function floatSafety(x){ // {q, tw, trend, turb}
   else {lv=1;title="Too low to float";}
   const notes=[];
   if(rising){ lv=Math.min(3,lv+1); notes.push("Rising fast (up "+Math.round(x.trend*100)+"% in 48 hours). Expect debris and changing hazards."); }
-  if(cool) notes.push("Cold water ("+t+"°F). Cold shock is a real risk. Wear a life jacket and a wetsuit.");
+  if(!fin(tw)) notes.push("Water temperature did not load, so the page assumes the water is cold. Wear a life jacket and dress for cold water.");
+  else if(cool) notes.push("Cold water ("+t+"°F). Cold shock is a real risk. Wear a life jacket and a wetsuit.");
   if(fin(x.turb)&&x.turb>50) notes.push("Muddy water hides rocks and logs.");
   return {lv:["good","ok","warn","bad"][lv], title, notes, crafts:[["Tubes",tube],["Inflatable kayaks",ik],["Rafts",raft]]};
 }
@@ -621,13 +623,14 @@ function forecast(S,M){
     if(h===0){
       d.q=fin(S.live.q)?S.live.q:Qf[t];
       d.tw=fin(S.live.tw)?S.live.tw:estTemp(S,M,Qf,t); d.twEst=!fin(S.live.tw);
+      if(!fin(d.tw)) for(let k=1;k<=5;k++){ const v=fin(S.Tw[t-k])?S.Tw[t-k]:estTemp(S,M,Qf,t-k); if(fin(v)){d.tw=v;d.twStale=true;break;} } // weather did not load: carry the last known value
       d.twMax=estTempMax(S,M,Qf,t,d.tw); if(fin(S.TwMax[t])) d.twMax=Math.max(d.twMax,S.TwMax[t]);
       d.turb=fin(S.live.turb)?S.live.turb:estTurb(S,M,Qf,t); d.turbEst=!fin(S.live.turb);
       d.trend=fin(S.live.trend)?S.live.trend:(Qf[t]/Qf[t-2]-1);
       d.cloud=S.wxNow?S.wxNow.cloud:NaN; d.wind=S.wxNow?S.wxNow.wind:NaN;
     } else {
       Object.assign(d,{lo:band[h].lo,hi:band[h].hi,how:band[h].how});
-      d.tw=estTemp(S,M,Qf,t); d.twMax=estTempMax(S,M,Qf,t,d.tw); d.turb=estTurb(S,M,Qf,t); d.twEst=d.turbEst=true;
+      d.tw=estTemp(S,M,Qf,t); if(!fin(d.tw)&&days.length&&fin(days[days.length-1].tw)){d.tw=days[days.length-1].tw;d.twStale=true;} d.twMax=estTempMax(S,M,Qf,t,d.tw); d.turb=estTurb(S,M,Qf,t); d.twEst=d.turbEst=true;
       d.trend=Qf[t]/Qf[t-2]-1; d.wind=S.D.wind[t]; d.cloud=NaN;
     }
     d.air=S.D.t[t]; d.airHi=S.D.hi[t]; d.rain=S.D.pr[t];
@@ -734,10 +737,10 @@ function kitHTML(now,F){
   else if(dries.includes("hopper")) rig="Dry-dropper: a hopper with a small nymph 18 to 24 inches below it.";
   else if(dries.length) rig="Dry fly on a 9-foot leader. If nothing is rising, add a small nymph dropper.";
   else rig="Nymph rig: a bigger nymph with a small midge or BWO dropper 18 inches below, under an indicator. Add split shot so it rides near the bottom.";
-  const tippet=tu>=12?"3X to 4X tippet, since fish can't see it well in off-color water.":(keys.includes("trico")||(keys[0]==="midge"&&tu<5))?"6X to 7X tippet for the small flies.":(q<300?"5X to 6X tippet in low, clear water.":"5X tippet.");
+  const tippet=rig.startsWith("Streamer")?"":tu>=12?"3X to 4X tippet, since fish can't see it well in off-color water.":(keys.includes("trico")||(keys[0]==="midge"&&tu<5))?"6X to 7X tippet for the small flies.":(q<300?"5X to 6X tippet in low, clear water.":"5X tippet.");
   // what to pack
   const pack=["Colorado fishing license with the habitat stamp","Polarized sunglasses, a net, forceps and nippers"];
-  pack.push(tw<60?"Waders and wading boots ("+Math.round(tw)+"°F water)":"Wading boots; wet wading is fine in "+Math.round(tw)+"°F water");
+  pack.push(!fin(tw)?"Waders and wading boots (water temperature unknown, so plan for cold)":tw<60?"Waders and wading boots ("+Math.round(tw)+"°F water)":"Wading boots; wet wading is fine in "+Math.round(tw)+"°F water");
   if(hi<45) pack.push("Warm layers, a hat and fingerless gloves"+(hi<32?", plus hand warmers. Guides will ice up: dip the rod tip in the river to clear them":""));
   if(rain>.04) pack.push("A rain jacket");
   if(wind>12) pack.push("A heavier rod (6-weight) for the wind, or shorten your casts");
@@ -760,7 +763,7 @@ function kitHTML(now,F){
   if(!keys.includes("stone")&&m>=3&&m<=7&&q<400) hints.push("stoneflies join in as spring flows rise");
   if(hints.length) why+=hints.map((h,i)=>i?h:h.charAt(0).toUpperCase()+h.slice(1)).join(", and ")+".";
   return '<div class="kit"><div><h3>What to tie on</h3>'+flies+(why?'<p class="small muted" style="margin:6px 0 0">'+esc(why)+'</p>':'')+'</div>'
-    +'<div><h3>How to rig it</h3><p class="small" style="margin:0">'+esc(rig)+' '+esc(tippet)+'</p>'
+    +'<div><h3>How to rig it</h3><p class="small" style="margin:0">'+esc(rig)+(tippet?' '+esc(tippet):'')+'</p>'
     +'<h3 style="margin-top:14px">What to pack</h3><ul class="small">'+pack.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>'
     +'<h3 style="margin-top:14px">When to go</h3><p class="small" style="margin:0">'+esc(timeAdvice(tw,now.month,now.twMax))+' '+bestDay(F)+'</p></div></div>';
 }
@@ -772,9 +775,10 @@ function render(S,M,F){
     +'<ul class="notes small muted">'+now.safe.notes.map(n=>"<li>"+esc(n)+"</li>").join("")+"</ul>";
   $("c-fish").innerHTML='<div class="hero"><div><div class="label">Fishing today</div><div class="big">'+(now.fish.score===null?'n/a':now.fish.score+'<span class="muted" style="font-size:1rem"> / 100</span>')+' <span class="pill lv-'+now.fish.lv+'">'+now.fish.label+'</span></div>'
     +'<div class="reason">'+esc(reasonLine(now))+'</div>'
-    +'<ul class="notes small"><li>'+bestDay(F)+'</li>'
+    +'<ul class="notes small">'+(bestDay(F)?'<li>'+bestDay(F)+'</li>':'')
     +(now.fish.limiter==="clarity"?'<li>In muddy water trout can only see a short distance, so they find less food. Use big, dark or flashy flies.</li>':'')
-    +(now.rebound>0?'<li>The flood rebound rule is raising today\'s score. See River events below.</li>':'')
+    +(now.rebound>0&&now.fish.score!==null?'<li>The flood rebound rule is raising today\'s score. See River events below.</li>':'')
+    +(now.twStale?'<li>The weather did not load, so the water temperature is carried over from the last few days.</li>':'')
     +'<li>'+esc(timeAdvice(now.tw,now.month,now.twMax))+'</li></ul>'+scaleHTML(now.fish.label)+'</div>'
     +'<div>'+factorsHTML(now)+'</div></div>';
   { const ev=eventsHTML(now); $("c-events").innerHTML=ev; $("c-events").hidden=!ev; }
